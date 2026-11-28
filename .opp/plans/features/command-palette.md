@@ -15,7 +15,7 @@
 ### Decided when the plan was approved (2026-11-28)
 
 - **Recent must not rerun a command by accident.** While Recent shows, nothing is highlighted until the user moves with the arrow keys; until then, Enter and Tab do nothing. On a first start, the first common task is highlighted.
-- **A single word is a search.** Typing `reinitialize` and pressing Enter starts its steps and its confirmation. A typed command line has a space or a comma, or matches no command; it runs on Enter without asking.
+- **A single word is a search.** Typing `reinitialize` and pressing Enter starts its steps and its confirmation. Anything that is not a single word is a typed command line and runs on Enter without asking; `### The palette` defines both exactly.
 - **No trial for the rounded viewer corners.** Step 3 builds them directly, and they are checked like the rest of the step. If they do not work well on a platform, the owner decides whether the viewer gets square corners, and the board changes to match.
 
 ### Decided with the step 1 plan (2026-11-28)
@@ -24,48 +24,58 @@
 - **The dark accent is `#d8365b`** instead of `#d6335b`, so selected radio buttons and ticked checkboxes reach 3:1 on popups.
 - **The Options window uses the system's title bar;** the one drawn on its boards is only a placeholder.
 
+### Decided after the review of the plan (2026-11-28)
+
+- **A word is a search.** The field's text is trimmed first. A single word of letters, digits and underscores is always a search; anything else is a typed command line. A search without results runs nothing.
+- **A command without arguments to ask for runs when picked,** unless it is on the confirmation list.
+- **A recent line runs as it was.** Putting it in the field and pressing Enter runs it as it stands, also a single word such as `zoom`; a command on the confirmation list still asks first.
+- **Full screen shows the viewer alone.** See `### The window`.
+
 ### Why
 
-Today the External GUI's command line offers only Tab completion over command names and a static tooltip, so people do not know which commands exist. Success means that a newcomer gets from "surface" to a shown surface without knowing `show`, and that an experienced user runs or repeats a command in fewer keys than before.
+Today the External GUI's command line offers only Tab completion over command names and a static tooltip, so people do not know which commands exist. Success means that a newcomer gets from "surface" to a shown surface without knowing `show`, and that an experienced user finds and runs commands faster than before and repeats a recent line with the arrow keys and two Enters.
 
 **It has failed if** a stray key can discard work, a state can only be told by its colour, an existing plugin breaks, or the classic GUI changes.
 
 ### The palette
 
 - **Opening.** Ctrl+Shift+P or the toolbar's search field opens it near the top of the viewer, 640 px wide, also while the viewer has the focus. Ctrl+Shift+P no longer runs PyMOL's `replace P,4,1`, which stays reachable as a command and through the Builder. Esc or a click outside closes it and runs nothing.
-- **Before typing.** *Recent* lists the last five command lines and is hidden while there are none. *Common tasks* lists, in plain words with the command beside each: Load (`fetch`), Show (`show surface`), Color (`color`), Measure (`distance`), Export (`png`). Results replace both lists while the user types. While Recent shows, nothing is highlighted until the user moves with the arrow keys, and until then Enter and Tab do nothing. Picking a recent line puts it in the field; Enter then treats it like typed text, so a one-word line such as `zoom` starts its steps. Without Recent, the first task is highlighted.
-- **Search.** It covers command names, help descriptions and fixed first values (`surface` finds `show surface`). Recently used commands rank higher and carry a clock. Matches are bold and underlined in the command name only. Enter picks the highlighted command. A typed command line, one with a space or a comma or one no command matches, runs on Enter as it stands.
-- **Help strip.** Below the results, 89 px high: the highlighted command's description (two lines at most), usage and one example, all from PyMOL's help. F1 shows the full help in Output. A missing part leaves its line blank. The strip is not shown for recent lines, argument steps, confirmation or Go to.
+- **Before typing.** *Recent* lists the last five command lines and is hidden while there are none. *Common tasks* lists, in plain words with the command beside each: Load (`fetch`), Show (`show surface`), Color (`color`), Measure (`distance`), Export (`png`). Results replace both lists while the user types. While Recent shows, nothing is highlighted until the user moves with the arrow keys, and until then Enter and Tab do nothing. Picking a recent line puts it in the field; the next Enter runs it as it stands, also a one-word line such as `zoom`, but a command on the confirmation list asks first. Without Recent, the first task is highlighted.
+- **Search.** It covers command names, help descriptions and fixed first values (`surface` finds `show surface`). Recently used commands rank higher and carry a clock. Matches are bold and underlined in the command name only. The text is trimmed first. A single word of letters, digits and underscores is a search: the first result is highlighted until the arrow keys move it, Enter and Tab pick the highlighted one, and a search without results says "No command found." and runs nothing. Anything else is a typed command line, such as `color red, A`, `cmd.zoom()` or `@x.pml`: Enter runs it as it stands, even if a result is highlighted, and Tab does nothing. A click on a result, a recent line or a common task picks it like Enter; hovering never moves the highlight.
+- **Help strip.** Below the results, 89 px high: the highlighted command's description (two lines at most), usage and one example, all from PyMOL's help. F1, while the palette is open, shows the full help in Output. A missing part leaves its line blank. The strip is not shown for recent lines, argument steps, confirmation or Go to.
 - **Arguments.** Picking a command asks for each user-facing positional argument. The field starts with the default, selected. Filled arguments are chips; one left out says "default". Clicking a chip changes it and keeps the later values. Backspace in an empty field goes back one step, from the first argument to the search, and also keeps the later values. A chip shortens at 160 px; if the chips do not fit, the oldest collapse into "…". Arguments PyMOL cannot describe (`*args`) are typed freely.
 - **Suggestions.** Arrow keys and a click put a suggestion in the field; a double click accepts it. Every colour argument offers colours, special names such as `atomic` included. Each colour has a 14 px swatch of its real colour, read from the running PyMOL; a name without one fixed colour has an empty square with a dashed outline. The name always stays.
 - **After Enter.** The palette closes before the command runs, and the focus returns to the viewer. The line becomes the first under Recent, even if it fails. Recent keeps 100 distinct lines across restarts.
 
 ### Nothing runs by accident
 
-1. **Text in the field wins.** Enter and Tab accept typed text, or a default in the field, exactly as shown.
-2. **Empty field, more steps follow:** Enter or Tab picks the highlighted suggestion. Enter leaves out an optional value instead.
-3. **Empty field, this step runs the command:** nothing is highlighted until the user chooses with the arrow keys or a click. Enter leaves out an optional value. Otherwise, the palette stays open and says "Choose a value or type one.", or "A value is missing. Type one and press Enter." when there is nothing to suggest. Tab says the same for an optional value that has suggestions.
-4. **Ctrl+Enter and Shift+Enter** run the command with the remaining defaults, so rule 3 holds for them on every step.
-5. **Confirmation.** A picked command that can discard work asks first when the user chose or typed no value. An untouched default, a left-out value and an automatic pick are not choices. The palette says what will happen and offers *Go back* (highlighted) and *Run <command>*. Only a click on Run, or Enter after moving to it, runs the command. Tab does nothing, Backspace goes back, Esc closes, and no shortcut skips the step.
+1. **In an argument step, text in the field wins.** Enter and Tab accept typed text, or a default in the field, exactly as shown. The search follows `### The palette`.
+2. **Empty field, more steps follow:** Enter or Tab picks the highlighted suggestion. Enter leaves out an optional value instead. With nothing to suggest, a required value is not left out: Enter and Tab say "A value is missing. Type one and press Enter."
+3. **Empty field, this step runs the command:** nothing is highlighted until the user chooses with the arrow keys or a click. Enter leaves out an optional value. Otherwise, the palette stays open and says "Choose a value or type one.", or "A value is missing. Type one and press Enter." when there is nothing to suggest. Tab never runs the command on this step: it says the same, also for an optional value.
+4. **Ctrl+Enter and Shift+Enter** run the command with the remaining defaults, so rule 3 holds for them on every step. If a later required value has no default, they move to that step and say that the value is missing.
+5. **Confirmation.** A picked command that can discard work asks first when the user chose or typed no value. An untouched default, a left-out value and an automatic pick are not choices. The palette says what will happen and offers *Go back* (highlighted) and *Run <command>*. Only a click on Run, or Enter after moving to it, runs the command. Tab does nothing, Esc closes, and no shortcut skips the step. *Go back* and Backspace return to the last argument step with every value kept.
 6. **The list for rule 5** starts with `reinitialize` and `remove_picked`; `mdelete` is a candidate. Step 2 goes through every public command, also those without arguments, and the owner approves the list. It adds to rules 1–4 and replaces none of them.
-7. **A searched value** for a command with one argument goes into the field and does not run the command.
-8. **A typed command line** never asks; a single word that finds a command is a search.
+7. **A searched value** for a command with one argument goes into that argument's field and does not run the command; the next Enter runs it by rule 1.
+8. **A typed command line** never asks; a single word is a search.
 9. **Opening the palette** and pressing any number of Enters or Tabs never runs a recent line.
+10. **A command without arguments to ask for** runs when picked, unless it is on the list of rule 6; then rule 5 applies.
+11. **A recent line** in the field runs as it stands on Enter, also a single word, unless its command is on the list of rule 6; then rule 5 applies, whatever values it has.
 
 ### Go to, Output and the status bar
 
-- **Go to (Ctrl+G)** lists the loaded objects and selections, then reads, in this order: an exact name; a `/` macro; a short address (`A/45`, `obj/A/45`, `A/45/CA`); residue numbers (`45`, `100-120`); a bare word that is no selection keyword, as a residue name (`HEM`); any other selection. `A/45` is translated first, because PyMOL reads a macro without a leading slash from the right (`layer3/Selector.cpp`). It zooms and sets `sele`. An object without atoms is zoomed to and `sele` stays. A target that is not found keeps `sele` and keeps the palette open with a message. A jump is not added to Recent.
-- **Output (Ctrl+J)** starts closed. It is read-only and can be selected and copied, with Search and Clear. It uses the console style and marks warnings and errors with an icon in the margin; errors and tracebacks are also in the danger colour. One batch of errors, from any source, opens it once, unless "Don't open on errors" is set; that choice is remembered.
+- **Go to (Ctrl+G)** lists the loaded objects and selections, then reads, in this order: an exact name; a macro with a leading `/`; a short address (`A/45`, `obj/A/45`, `A/45/CA`); residue numbers (`45`, `100-120`); a bare word that is no selection keyword, as a residue name (`HEM`); any other selection. `A/45` is translated first, because PyMOL reads a macro without a leading slash from the right (`layer3/Selector.cpp`). It zooms and sets `sele`. An object without atoms is zoomed to and `sele` stays. A target that is not found keeps `sele` and keeps the palette open with a message. A jump is not added to Recent. The list has no highlight until the arrow keys move; Enter on a highlighted row goes there, and Enter or Tab on an empty field does nothing.
+- **Output (Ctrl+J)** starts closed. It is read-only and can be selected and copied, with Search and Clear. It uses the console style and marks warnings and errors with an icon in the margin; errors and tracebacks are also in the danger colour. One batch of errors, from any source, opens it once, unless "Don't open on errors" is set; that choice is remembered. Ctrl+J and an automatic opening show the bottom slot with Output in front, also when the user closed Output earlier; Ctrl+J again hides the slot.
 - **Status bar.** A command without an error shows "Ran <command>" for about four seconds. It does not say "Done", because PyMOL does not reliably report success. An error shows "Error. See Output." instead. While PyMOL reports progress, the bar shows it with an Abort button.
 
 ### The window
 
 - **Islands.** Panes and the viewer are islands: 10 px corners, 6 px apart, no borders or shadows. The menu bar, toolbar and status bar sit on the frame. The viewer keeps the session's colours and is not themed. Only menus, dialogs and the palette cast a shadow.
-- **Panes** have three fixed slots: left, right and bottom. Each is shown or hidden from the toolbar or the palette (the bottom one also with Ctrl+J), remembers its size and may hold tabs. Hiding a slot remembers its visible panes and showing it restores exactly those. A pane the user closed stays closed, and a pane may refuse to show. Nothing is dragged out.
-- **Plugin panels** keep the whole `pymol3.ui` API and Display ▸ Plugin Panels. `left`, `right` and `bottom` open as tabs in that slot, and `top` as a tab in the bottom slot. `floating=True` opens a themed window of its own, which can be moved and closed but not docked by dragging. `panel.dock_widget` stays the panel's `QDockWidget`, so a plugin can still change it.
+- **Panes** have three fixed slots: left, right and bottom. Each is shown or hidden from the toolbar or the palette (the bottom one also with Ctrl+J), remembers its size and may hold tabs. Hiding a slot remembers its visible panes and showing it restores exactly those. A pane the user closed stays closed, except Output (see Ctrl+J), and a pane may refuse to show. Nothing is dragged out.
+- **Plugin panels** keep the whole `pymol3.ui` API and Display ▸ Plugin Panels. `left`, `right` and `bottom` open as tabs in that slot, and `top` as a tab in the bottom slot. `floating=True` opens a themed window of its own, which can be moved and closed but not docked by dragging. `panel.dock_widget` stays the panel's `QDockWidget`, so a plugin can still change it. A plugin's widget takes on the theme like PyMOL+'s own; a style sheet the plugin sets itself still wins.
+- **Full screen** shows the viewer alone: the menu bar, toolbar, status bar and all slots hide, and the palette and Ctrl+J still work. Leaving it restores exactly what was shown. A marked segment in `toggle_fullscreen` hands this to `pymol3` in the new GUI.
 - **Toolbar.** One fixed row: the left pane toggle; the search field; Reset, Zoom, Orient, Draw/Ray | Unpick, Deselect, Get View, MClear | Builder, Properties, Rebuild (all also in the palette); the bottom and right pane toggles; the gear.
 - **PyMOL+ Options** opens from the gear or the palette. *Appearance:* theme Light (default), Dark, or Follow the system, which uses Light if the system reports none. *Accessibility:* Color vision (Standard, Red-green adjusted, Blue-yellow adjusted) and Animate the interface (on by default). Changes apply at once and are remembered.
-- **Menus.** PyMOL's menus keep their names, order, items and wording. The new GUI leaves out only Display ▸ External GUI, together with the External GUI. Display ▸ New GUI and Display ▸ Plugin Panels exist already and stay.
+- **Menus.** PyMOL's menus keep their names, order, items and wording. The new GUI leaves out only Display ▸ External GUI, together with the External GUI. Display ▸ New GUI, which appears once a feature is registered, and Display ▸ Plugin Panels stay.
 - **Design language.** One look on every platform. The boards *Islands*, *Colours*, *TypeShape*, *Icons* and *Components* hold the values. No state is shown by colour alone. The colour-vision modes change only the success, danger and warning tokens. Text reaches at least 4.5:1, and field outlines and focus rings at least 3:1.
 - **Words.** New text is plain and calm. Buttons and window titles use title case, other labels sentence case. An error says what happened, why, and what to do next.
 
@@ -106,7 +116,9 @@ Nothing is merged, cherry-picked or copied as a whole from the prototype. A step
 - `PyMOLQtGUI` sets `pymol.sty` as the main window's style sheet. A marked segment then replaces it with the app's `base.css`. Nothing reloads either file.
 - `cmd.get_progress()` reports a number and no job name.
 - The viewer is a `QOpenGLWidget` (or `QGLWidget`), so rounding its corners is the least proven part of the design.
-- `replace P,4,1` is PyMOL's `CTSH-P` shortcut. PyMOL's shortcut table has no default for Ctrl+G, Ctrl+J or F1. PyMOL has no View menu.
+- `replace P,4,1` is PyMOL's `CTSH-P` shortcut. PyMOL's shortcut table has no default for Ctrl+G or Ctrl+J. In the viewer, F1 to F12 recall the scene of that name and Ctrl+F1 to Ctrl+F12 store it (`modules/pymol/internal.py`, `shortcut_dict.py`), so F1 is never a window shortcut. PyMOL has no View menu.
+- `pymol.sty` and `base.css` also style PyMOL's own widgets: the Builder (`#builder`) and the quick buttons.
+- PyMOL's `toggle_fullscreen` hides only the menu bar and the External GUI.
 - A rough count found 318 registered commands and help for 291 of them, with usage for 199 and an example for 114.
 
 ### Calls made in this plan (Claude's, open to correction)
@@ -123,6 +135,9 @@ Nothing is merged, cherry-picked or copied as a whole from the prototype. A step
 - **What the theme covers:** the main window, its menus and panes, PyMOL+ dialogs and floating plugin windows. PyMOL's own dialogs keep their look for now.
 - **Ctrl+Enter and Shift+Enter in the search** act like Enter; they run a command early only in its argument steps.
 - **The bottom line** says "Enter runs the command" on the step that runs it.
+- **Ctrl+J brings Output back,** also after the user closed it; so does an error, unless "Don't open on errors" is set.
+- **Plugin content takes on the theme,** so a plugin's standard widgets match the pane around them; a plugin's own style sheet wins.
+- **PyMOL's own style rules stay** beside the theme's, so the Builder keeps its look.
 - **Approved boards win over `opp-gui:qt-themes` defaults:** semibold and monospace text, shadows on popups, and a third theme choice. Icons, the Color vision setting and the Animate switch follow the boards too.
 - **Two-space indentation**, as in the rest of `pymol3`; everything else follows `opp-workflow:python-style` and `opp-gui:qt-style`.
 
@@ -138,12 +153,12 @@ Every step holds these:
 - "New dependency versions only when they are at least 14 days old (Dependabot cooldown)." No new runtime dependency. No new test dependency either: the wheel jobs install only pytest.
 - "Changes reach `production` only through pull requests"; Hannah or Martin approves and merges by hand.
 - "`distribution/edited/` holds upstream PyMOL files with marked edits (`BEGIN EDITED CODE SEGMENT`)". No file under `modules/pymol/`, `modules/pmg_qt/`, `modules/pmg_tk/`, `modules/chempy/` or `modules/pymol2/` changes.
-- Nothing in PyMOL's or `pymol3`'s public API is removed or changed. Commands run through the same path as the command line.
+- Nothing in PyMOL's or `pymol3`'s public API is removed, and no signature changes. The classic GUI behaves as before; in the new GUI, panels behave as `### The window` says, and step 3 updates the docstrings and README to match. Commands run through the same path as the command line.
 - "App package and AppStream license: `BSD-3-Clause AND LGPL-3.0-only AND HPND`." Material Symbols are Apache-2.0, so Hannah decides before any of them is added. If the answer is no, step 1 draws its own icons (BSD-3-Clause) for the same concepts.
 - Public `pymol3` modules import without Qt. Only the GUI part's one binding module names `pymol.Qt`.
 - No colour or size is written outside the tokens. Only PyMOL+'s own windows are styled, never `QApplication`, and only in the new GUI.
-- Every GUI test runs offscreen, isolated and, where it checks the look, in both themes. It names its board and takes its expected values from the tokens or this plan.
-- Python follows `opp-workflow:python-style`. New files carry `SPDX-License-Identifier: BSD-3-Clause`. No attribution in commits or on GitHub.
+- Every GUI test runs offscreen, isolated and, where it checks the look, in both themes. A test of the look names its board. Expected values come from the tokens or this plan.
+- Python follows `opp-workflow:python-style`. New files carry `SPDX-License-Identifier: BSD-3-Clause`, except third-party data under its own licence, such as the Material Symbols paths (`Apache-2.0`). No attribution in commits or on GitHub.
 
 ## Scope
 
@@ -158,7 +173,10 @@ modules/pymol3/**
 tests/BUILD.bazel
 tests/pymol3_*/**
 distribution/edited/pmg_qt/pymol_qt_gui.py
+distribution/edited/pmg_qt/pymol_gl_widget.py
+distribution/edited/*_test.py
 distribution/edited/BUILD.bazel
+distribution/tests/**
 distribution/linux/BUILD.bazel
 distribution/os_specific/**
 distribution/licenses/**
@@ -184,7 +202,7 @@ All five steps are merged into `production`. In the new GUI, every acceptance cr
 
 ## Steps
 
-Each step is one branch from `production` and one pull request. Its Superpowers plan, `.opp/plans/<branch>.md`, is approved before any code. Steps 1 and 2 can run side by side. Step 3 needs step 1, step 4 needs steps 1 to 3, and step 5 needs step 4. The External GUI stays on in both styles until step 5, so nobody is without a command line.
+Each step is one branch from `production` and one pull request. Its Superpowers plan, `.opp/plans/<branch>.md`, is approved before any code. Steps 1 and 2 can run side by side. Step 3 needs steps 1 and 2, because Output uses step 2's sorting of feedback. Step 4 needs steps 1 to 3, and step 5 needs step 4. The External GUI stays on in both styles until step 5, so nobody is without a command line.
 
 **Before step 1:** this plan is merged, and Hannah has decided on Material Symbols. **Before step 3:** PR #27 is merged. If it is closed instead, step 3 adds `tick` and `visible=` with the same signatures. Before steps 1 and 3, agree with Hannah on files that both branches change.
 
@@ -194,16 +212,16 @@ Each step is one branch from `production` and one pull request. Its Superpowers 
    - *Boards:* Colours, TypeShape, Icons, Components, Options, OptionsAccessibility.
    - *Done when* a theme or colour-vision change restyles open test windows at once and survives a restart, contrast is tested in every mode, and nothing changes in the classic GUI or outside our own windows.
 2. **Command logic** (`command-logic`), without Qt.
-   - The command index with search, ranking, help text and example; arguments, their suggestions and real colours; building the command line; the argument steps as a state machine that holds rules 1 to 9; history; Go to; sorting feedback into normal, warning and error lines.
+   - The command index with search, ranking, help text and example; arguments, their suggestions and real colours; building the command line; the argument steps as a state machine that holds rules 1 to 11; history; Go to; sorting feedback into normal, warning and error lines.
    - Go through every public command for rule 6 and give the owner the list, with the reason for each entry and for each close call left out.
    - *Done when* all of it is tested without a window, against a real PyMOL where the result depends on it, and the owner has approved the list.
 3. **Window and Output** (`gui-window`), in the new GUI only.
-   - The frame, islands (the viewer's rounded corners included) and three slots, built from `QDockWidget`s that cannot be moved or floated; plugin panels as described above; hiding and restoring slots; Output with Ctrl+J; full screen. In the new GUI, the theme takes the place of `pymol.sty` and the app's `base.css` on the main window.
+   - The frame, islands (the viewer's rounded corners included) and three slots, built from `QDockWidget`s that cannot be moved or floated; plugin panels as described above; hiding and restoring slots; Output with Ctrl+J, its opening on errors and the remembered "Don't open on errors"; full screen. In the new GUI, the main window keeps `pymol.sty` and the app's `base.css` for PyMOL's own widgets, and the theme's rules are added to them; every theme rule needs PyMOL+'s mark, so the two never style the same widget. The marked segments are PR #27's `tick` and one in `toggle_fullscreen`; any other needs the owner's approval in the step's plan.
    - Update README.md for plugin panels in the new GUI, and record the slots in a new ADR that amends ADR 0001.
    - *Boards:* Islands, Output.
    - *Done when* the README's example and a floating, a `top` and an unmodified existing panel work in both styles, and Output shows every feedback line exactly once.
 4. **Palette** (`command-palette-view`).
-   - Every palette state on the boards, Go to included, as views over the logic of step 2. It also has the quick buttons, pane toggles, Options and F1. The shortcuts win while the viewer has the focus. The prototype's branch keeps its name, so this branch needs another.
+   - Every palette state on the boards, Go to included, as views over the logic of step 2. It also has the quick buttons, pane toggles, Options and F1 for the full help, which works only while the palette is open. Ctrl+Shift+P, Ctrl+G and Ctrl+J win while the viewer has the focus. The prototype's branch keeps its name, so this branch needs another.
    - *Boards:* Palette, PaletteEmpty, PaletteFirstStart, PaletteArgs, PaletteColorChip, PaletteChips, PaletteChangeChip, PaletteLongChips, PaletteChoose, PaletteConfirm, PaletteMissing, PaletteRan (the closed palette), GoTo.
    - *Done when* the palette criteria below hold in the new GUI beside the External GUI. The status bar messages come in step 5.
 5. **Toolbar and status bar** (`gui-toolbar`).
@@ -225,10 +243,10 @@ Each line gets its test in the step named.
 ## Acceptance criteria
 
 - Ctrl+Shift+P and the toolbar's search field open the palette, also while the viewer has the focus; Esc and a click outside run nothing.
-- A first start shows only the five common tasks. After a command ran, also a failed one, it is the first under Recent, also after a restart. Opening the palette and pressing only Enter or Tab never runs a recent line. Moving to it with the arrow keys and pressing Enter fills the field and does not run it.
-- Typing "surf" ranks `show surface` first, marks the match without relying on colour, and shows PyMOL's help for `show`; picking it asks only for the atoms. Typing `color red, chain A` and Enter runs that line; typing `reinitialize` and Enter starts its steps.
+- A first start shows only the five common tasks. After a command ran, also a failed one, it is the first under Recent, also after a restart. Opening the palette and pressing only Enter or Tab never runs a recent line. Moving to it with the arrow keys and pressing Enter fills the field and does not run it; the next Enter runs it as it stands, and a command on the confirmation list asks first.
+- Typing "surf" ranks `show surface` first, marks the match without relying on colour, and shows PyMOL's help for `show`; picking it asks only for the atoms. Typing `color red, chain A` and Enter runs that line; typing `reinitialize` and Enter starts its steps; typing `xyzzy` and Enter runs nothing.
 - `color` offers PyMOL's colours with their real swatches, also after `set_color`. The chosen colour keeps its swatch in its chip. Clicking a chip, or Backspace in an empty field, changes it and keeps the later values.
-- Rules 1 to 9 hold with the keyboard and the mouse, and the owner has approved the confirmation list.
+- Rules 1 to 11 hold with the keyboard and the mouse, and the owner has approved the confirmation list.
 - Ctrl+G reads `A/45` as chain A, residue 45, and `HEM` as a residue name, zooms and sets `sele`. A target that is not found leaves `sele` alone and the palette open.
 - Each batch of errors opens Output once, unless "Don't open on errors" is set, also after a restart. Every line appears once. Errors are marked by more than their colour.
 - "Ran", "Went to" and "Error. See Output." appear and go away as described. During a ray trace the status bar shows progress, and Abort stops it.
@@ -243,7 +261,7 @@ Each line gets its test in the step named.
 
 Before each step's pull request:
 
-- `bazel test //tests` passes, with the step's tests in both themes where they check the look; `bazel test //distribution/...` passes, `//distribution/edited:edited_base_test` and the app's smoke test included.
+- `bazel test //...` passes, with the step's tests in both themes where they check the look. It includes `//tests`, `//tools/bazel/tests/...` and `//distribution/...`, with `//distribution/edited:edited_base_test` and the app's smoke test. On Linux it runs in the `quay.io/pypa/manylinux_2_28_x86_64` container, as in CI.
 - `bazel run //distribution:checks` and `python3 .opp/style/check.py --committed --base origin/production` report nothing.
 - Each GUI state is rendered in both themes, and the colours also in each colour-vision mode, and looked at beside its board. Each step gets a fresh review of its exact commits; GUI steps also get the `opp-gui:gui-reviewer`.
 - A classic start is compared with `production`: window, menus, panels and command line.
