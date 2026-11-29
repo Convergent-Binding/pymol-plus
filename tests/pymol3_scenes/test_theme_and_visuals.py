@@ -249,7 +249,7 @@ def test_stylesheets_use_integer_pixel_metrics_and_matched_button_heights():
         tmp_panel_css,
     )
     assert tmp_tooltip_match is not None
-    assert "border-radius: 0px;" in tmp_tooltip_match.group(1)
+    assert "border-radius: 6px;" in tmp_tooltip_match.group(1)
 
 
 def _count_opaque_pixels(image: qt.QtGui.QImage) -> int:
@@ -409,11 +409,12 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   assert tmp_card.contains(tmp_delete)
 
   assert not tmp_thumbnail.intersects(tmp_text)
-  assert not tmp_rename.intersects(tmp_update)
-  assert not tmp_update.intersects(tmp_delete)
+  assert tmp_update.left() < tmp_rename.left() < tmp_delete.left()
+  assert not tmp_update.intersects(tmp_rename)
   assert not tmp_rename.intersects(tmp_delete)
+  assert not tmp_update.intersects(tmp_delete)
   assert tmp_editor.height() == _scenes_panel.EDITOR_HEIGHT
-  assert tmp_row_rectangle.center().x() < tmp_rename.left()
+  assert tmp_row_rectangle.center().x() < tmp_update.left()
 
 
 def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
@@ -767,12 +768,22 @@ def test_context_menu_uses_scoped_theme_and_icons(scene_window):
         if not tmp_action.isSeparator()
     ]
     assert [tmp_action.text() for tmp_action in tmp_actions] == [
-        "Recall",
         "Update",
         "Rename",
         "Delete",
     ]
     assert all(not tmp_action.icon().isNull() for tmp_action in tmp_actions)
+    assert tmp_menu.testAttribute(
+        qt.QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
+    )
+    tmp_menu_image = tmp_menu.grab().toImage()
+    for tmp_corner_x, tmp_corner_y in (
+        (0, 0),
+        (tmp_menu_image.width() - 1, 0),
+        (0, tmp_menu_image.height() - 1),
+        (tmp_menu_image.width() - 1, tmp_menu_image.height() - 1),
+    ):
+      assert tmp_menu_image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
   finally:
     tmp_menu.deleteLater()
 
@@ -943,6 +954,13 @@ def test_context_menu_overrides_base_css_and_preserves_window_menus(
         tmp_menu_image.pixelColor(12, 12)
         == qt.QtGui.QColor(_theme.DARK_PALETTE.surface_menu)
     )
+    for tmp_corner_x, tmp_corner_y in (
+        (0, 0),
+        (tmp_menu_image.width() - 1, 0),
+        (0, tmp_menu_image.height() - 1),
+        (tmp_menu_image.width() - 1, tmp_menu_image.height() - 1),
+    ):
+      assert tmp_menu_image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
   finally:
     tmp_menu.deleteLater()
 
@@ -1304,8 +1322,9 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   assert not hasattr(tmp_widget, "update_button")
   assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
   assert bool(tmp_title_bar.close_button.toolTip())
-  assert bool(tmp_widget.add_button.toolTip())
-  assert bool(tmp_widget.empty_cta_button.toolTip())
+  assert "Ctrl+Alt+S" in tmp_widget.add_button.toolTip()
+  assert "Ctrl+Alt+S" in tmp_widget.empty_cta_button.toolTip()
+  assert "Ctrl+Alt+S" in tmp_widget._empty_hint.text()
   assert bool(tmp_widget.notice_dismiss_button.toolTip())
 
   tmp_dock.setFloating(True)
@@ -1316,33 +1335,43 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
 
   tmp_dock.show()
+  qt.QtWidgets.QApplication.processEvents()
   try:
-    for tmp_scheme, tmp_palette in (
-        (_theme.LIGHT, _theme.LIGHT_PALETTE),
-        (_theme.DARK, _theme.DARK_PALETTE),
-    ):
+    for tmp_scheme in (_theme.LIGHT, _theme.DARK):
       tmp_widget.apply_theme(tmp_scheme)
-      qt.QtWidgets.QToolTip.showText(
-          tmp_dock.mapToGlobal(qt.QtCore.QPoint(24, 24)),
-          "Delete scene",
-          tmp_dock,
+      tmp_center = tmp_widget.add_button.rect().center()
+      tmp_global = tmp_widget.add_button.mapToGlobal(tmp_center)
+      tmp_help = qt.QtGui.QHelpEvent(
+          qt.QtCore.QEvent.Type.ToolTip, tmp_center, tmp_global
+      )
+      qt.QtWidgets.QApplication.sendEvent(tmp_widget.add_button, tmp_help)
+      qt.QtWidgets.QApplication.processEvents()
+      assert tmp_widget.tooltip_popup.isVisible()
+      assert tmp_widget.tooltip_popup.testAttribute(
+          qt.QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
+      )
+      tmp_image = tmp_widget.tooltip_popup.grab().toImage()
+      for tmp_corner_x, tmp_corner_y in (
+          (0, 0),
+          (tmp_image.width() - 1, 0),
+          (0, tmp_image.height() - 1),
+          (tmp_image.width() - 1, tmp_image.height() - 1),
+      ):
+        assert tmp_image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
+      assert (
+          tmp_image.pixelColor(
+              tmp_image.width() // 2, tmp_image.height() // 2
+          ).alpha()
+          == 255
+      )
+      qt.QtWidgets.QApplication.sendEvent(
+          tmp_widget.add_button,
+          qt.QtCore.QEvent(qt.QtCore.QEvent.Type.Leave),
       )
       qt.QtWidgets.QApplication.processEvents()
-      tmp_tips = [
-          tmp_item
-          for tmp_item in qt.QtWidgets.QApplication.allWidgets()
-          if tmp_item.metaObject().className() == "QTipLabel"
-          and tmp_item.isVisible()
-      ]
-      assert tmp_tips
-      tmp_image = tmp_tips[-1].grab().toImage()
-      assert tmp_image.pixelColor(0, 0) == qt.QtGui.QColor(
-          tmp_palette.border_strong
-      )
-      qt.QtWidgets.QToolTip.hideText()
-      qt.QtWidgets.QApplication.processEvents()
+      assert not tmp_widget.tooltip_popup.isVisible()
   finally:
-    qt.QtWidgets.QToolTip.hideText()
+    tmp_widget.hide_tooltip()
 
 
 def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
@@ -1527,7 +1556,7 @@ def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
   assert "draw_close" not in tmp_calls
   assert "draw_trash" in tmp_calls
   assert "draw_rename" in tmp_calls
-  assert "Active view" in tmp_drawn_texts
+  assert "Active view" not in tmp_drawn_texts
   assert "Scene #1" in tmp_drawn_texts
   assert "Scene #2" in tmp_drawn_texts
   assert not any("#1 · Active view" in tmp_text for tmp_text in tmp_drawn_texts)
@@ -1535,7 +1564,7 @@ def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
 
 
 def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
-  """Rename box stays clear of Scene #X, shows ASCII info, and centers badge.
+  """Rename box stays clear of Scene #X, shows ASCII info, omits Active view.
 
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
@@ -1603,28 +1632,15 @@ def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
       tmp_text: tmp_rectangle for tmp_rectangle, tmp_text in tmp_recorded
   }
   assert "Scene #2" in tmp_by_text
-  assert "Active view" in tmp_by_text
+  assert "Active view" not in tmp_by_text
   assert tmp_expected_hint in tmp_by_text
 
   tmp_scene_rect = tmp_by_text["Scene #2"]
-  tmp_badge_rect = tmp_by_text["Active view"]
   tmp_hint_rect = tmp_by_text[tmp_expected_hint]
   tmp_editor_rect = tmp_delegate.editor_rect(tmp_row_rect)
 
   assert tmp_scene_rect.top() >= tmp_editor_rect.bottom() + 1 + 6
   assert not tmp_hint_rect.intersects(tmp_scene_rect)
-  assert not tmp_hint_rect.intersects(tmp_badge_rect)
-
-  _, tmp_meta_font = tmp_delegate._card_fonts(tmp_option.font)
-  tmp_scene_width = qt.QtGui.QFontMetrics(tmp_meta_font).horizontalAdvance(
-      "Scene #2"
-  )
-  tmp_scene_center = tmp_scene_rect.left() + tmp_scene_width / 2.0
-  assert abs(tmp_badge_rect.center().x() - tmp_scene_center) <= 1.0
-  assert (
-      tmp_badge_rect.left()
-      >= tmp_delegate.thumbnail_rect(tmp_row_rect).right() + 4
-  )
 
   tmp_recorded.clear()
   tmp_delegate.set_editing_row(-1)
@@ -1635,3 +1651,32 @@ def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
   finally:
     tmp_idle_painter.end()
   assert not any("ASCII" in tmp_text for _, tmp_text in tmp_recorded)
+
+
+def test_ctrl_alt_s_shortcut_creates_scene_and_keeps_ctrl_s_free(
+    scene_window,
+):
+  """Ctrl+Alt+S creates a new scene globally without disturbing Ctrl+S.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+
+  tmp_save_calls = []
+  tmp_save_shortcut = qt.QtGui.QShortcut(
+      qt.QtGui.QKeySequence("Ctrl+S"), scene_window
+  )
+  tmp_save_shortcut.activated.connect(lambda: tmp_save_calls.append(True))
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_controller = scenes._controller(scene_window)
+  assert (
+      tmp_controller._create_shortcut.key()
+      == qt.QtGui.QKeySequence("Ctrl+Alt+S")
+  )
+  tmp_controller._create_shortcut.activated.emit()
+  assert pymol.cmd.get_scene_list() == ["001"]
+  assert tmp_save_calls == []

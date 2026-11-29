@@ -440,8 +440,8 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: {palette.surface_menu};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.border_strong};\n"
-      f"  border-radius: 0px;\n"
-      f"  padding: 1px 3px;\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 4px 8px;\n"
       f"  font-size: 11px;\n"
       f"}}\n"
   )

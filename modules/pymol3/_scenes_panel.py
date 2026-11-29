@@ -42,7 +42,7 @@ THUMBNAIL_RADIUS = 6
 CARD_RADIUS = 10
 """Corner radius in pixels of each scene card."""
 
-ROW_HEIGHT = 84
+ROW_HEIGHT = 76
 """Outer height in pixels allocated to each scene card slot."""
 
 DELETE_BUTTON_SIZE = 22
@@ -490,7 +490,19 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """Bounded HiDPI scaled pixmap cache keyed by source key, size, and DPR."""
     self._colors: dict[str, QtGui.QColor] = {}
     """Pre-resolved ``QColor`` cache populated whenever the palette changes."""
+    self._tooltip_filter: QtCore.QObject | None = None
+    """Optional event filter attached to inline editors for rounded tooltips."""
     self._resolve_colors()
+
+  def set_tooltip_filter(
+      self, tooltip_filter: QtCore.QObject | None
+  ) -> None:
+    """Sets the scoped tooltip event filter for newly created editors.
+
+    Args:
+      tooltip_filter: Event filter routing tooltips to ``_RoundedToolTip``.
+    """
+    self._tooltip_filter = tooltip_filter
 
   def _resolve_colors(self) -> None:
     """Caches parsed ``QColor`` values for every token on ``self._palette``."""
@@ -594,16 +606,14 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_title_font, tmp_meta_font = self._card_fonts(option.font)
     tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
     tmp_line1_bottom = max(
-        9 + QtGui.QFontMetrics(tmp_title_font).height(),
-        6 + EDITOR_HEIGHT,
+        11 + QtGui.QFontMetrics(tmp_title_font).height(),
+        8 + EDITOR_HEIGHT,
     )
     tmp_content_height = (
         tmp_line1_bottom
         + 6
         + QtGui.QFontMetrics(tmp_meta_font).height()
-        + 4
-        + 16
-        + 5
+        + 10
     )
     tmp_height = max(ROW_HEIGHT, tmp_content_height + 8)
     return QtCore.QSize(320, tmp_height)
@@ -658,8 +668,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         tmp_left, tmp_top, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE
     )
 
-  def update_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the hit target rectangle for the row's inline update button.
+  def rename_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the hit target rectangle for the row's inline rename button.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
@@ -676,20 +686,20 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         ACTION_BUTTON_SIZE,
     )
 
-  def rename_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the hit target rectangle for the row's inline rename button.
+  def update_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the hit target rectangle for the row's inline update button.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Square action rectangle immediately left of the update button.
+      Square action rectangle immediately left of the rename button.
     """
-    tmp_update = self.update_button_rect(row_rect)
-    tmp_left = tmp_update.left() - ACTION_BUTTON_SIZE - 2
+    tmp_rename = self.rename_button_rect(row_rect)
+    tmp_left = tmp_rename.left() - ACTION_BUTTON_SIZE - 2
     return QtCore.QRect(
         tmp_left,
-        tmp_update.top(),
+        tmp_rename.top(),
         ACTION_BUTTON_SIZE,
         ACTION_BUTTON_SIZE,
     )
@@ -701,7 +711,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Content rectangle for scene title, subtitle, and status badge.
+      Content rectangle for scene title and metadata lines.
     """
     tmp_card = self.card_rect(row_rect)
     tmp_thumb = self.thumbnail_rect(row_rect)
@@ -729,7 +739,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
-        tmp_card.top() + 6,
+        tmp_card.top() + 8,
         max(0, tmp_right - tmp_left),
         EDITOR_HEIGHT,
     )
@@ -904,56 +914,6 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
     )
 
-  def _active_badge_rect(
-      self,
-      row_rect: QtCore.QRect,
-      base_font: QtGui.QFont,
-      row_index: int,
-      meta_rect: QtCore.QRect,
-      meta_right: int,
-  ) -> QtCore.QRectF:
-    """Computes the Active view pill rect centered under ``Scene #X``.
-
-    Args:
-      row_rect: Outer row slot rectangle.
-      base_font: View option font.
-      row_index: Zero-based scene order index.
-      meta_rect: Bounding rectangle of the ``Scene #X`` subtitle line.
-      meta_right: Rightmost inclusive horizontal limit for card metadata.
-
-    Returns:
-      Floating-point pill rectangle centered beneath ``Scene #X``.
-    """
-    _, tmp_meta_font = self._card_fonts(base_font)
-    tmp_scene_width = QtGui.QFontMetrics(tmp_meta_font).horizontalAdvance(
-        f"Scene #{row_index + 1}"
-    )
-    tmp_scene_center_x = float(meta_rect.left()) + tmp_scene_width / 2.0
-
-    tmp_badge_font = QtGui.QFont(base_font)
-    tmp_badge_font.setPixelSize(10)
-    tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
-    tmp_badge_metrics = QtGui.QFontMetrics(tmp_badge_font)
-    tmp_max_width = max(0, meta_right - meta_rect.left() + 1)
-    tmp_badge_width = min(
-        tmp_max_width,
-        max(60, tmp_badge_metrics.horizontalAdvance("Active view") + 10),
-    )
-    tmp_min_left = float(self.thumbnail_rect(row_rect).right() + 4)
-    tmp_max_left = max(
-        tmp_min_left, float(meta_right - tmp_badge_width + 1)
-    )
-    tmp_badge_left = min(
-        tmp_max_left,
-        max(tmp_min_left, tmp_scene_center_x - tmp_badge_width / 2.0),
-    )
-    return QtCore.QRectF(
-        tmp_badge_left,
-        float(meta_rect.bottom() + 1 + 4),
-        float(tmp_badge_width),
-        16.0,
-    )
-
   def _paint_text_content(
       self,
       painter: QtGui.QPainter,
@@ -966,7 +926,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       show_actions: bool,
       editing: bool,
   ) -> None:
-    """Paints scene title, Scene #X subtitle, rename hint, and Active badge.
+    """Paints scene title, Scene #X subtitle, and inline rename hint.
 
     Args:
       painter: Active Qt painter.
@@ -998,7 +958,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
 
     tmp_title_rect = QtCore.QRect(
         tmp_base_area.left(),
-        tmp_card.top() + 9,
+        tmp_card.top() + 11,
         tmp_title_width,
         tmp_title_height,
     )
@@ -1018,7 +978,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     )
 
     tmp_meta_right = (
-        self.rename_button_rect(row_rect).left() - 6
+        self.update_button_rect(row_rect).left() - 6
         if show_actions
         else tmp_card.right() - 10
     )
@@ -1079,26 +1039,6 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
           ),
       )
 
-    if current and tmp_meta_width > 0:
-      tmp_badge_font = QtGui.QFont(base_font)
-      tmp_badge_font.setPixelSize(10)
-      tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
-      tmp_badge_rect = self._active_badge_rect(
-          row_rect,
-          base_font,
-          row_index,
-          tmp_meta_rect,
-          tmp_meta_right,
-      )
-      painter.setPen(QtCore.Qt.PenStyle.NoPen)
-      painter.setBrush(self._color("accent_subtle"))
-      painter.drawRoundedRect(tmp_badge_rect, 8.0, 8.0)
-      painter.setFont(tmp_badge_font)
-      painter.setPen(self._color("accent_text"))
-      painter.drawText(
-          tmp_badge_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "Active view"
-      )
-
   def _paint_action_buttons(
       self,
       painter: QtGui.QPainter,
@@ -1106,7 +1046,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_index: int,
       device_scale: float,
   ) -> None:
-    """Paints Rename, Update, and Delete icon buttons when hovered/selected.
+    """Paints Update, Rename, and Delete icon buttons when hovered/selected.
 
     Args:
       painter: Active Qt painter.
@@ -1114,26 +1054,11 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_index: Zero-based row index being painted.
       device_scale: Active physical pixel ratio for crisp button borders.
     """
-    tmp_rename_rect = self.rename_button_rect(row_rect)
     tmp_update_rect = self.update_button_rect(row_rect)
+    tmp_rename_rect = self.rename_button_rect(row_rect)
     tmp_delete_rect = self.delete_button_rect(row_rect)
     tmp_hovered = self._hovered_row == row_index
     tmp_stroke = _aligned_stroke_width(1.0, device_scale)
-
-    tmp_rename_hovered = tmp_hovered and self._hovered_action == "rename"
-    if tmp_rename_hovered:
-      painter.setPen(QtGui.QPen(self._color("border_strong"), tmp_stroke))
-      painter.setBrush(self._color("surface_card"))
-      painter.drawRoundedRect(
-          _aligned_stroke_rect(tmp_rename_rect, tmp_stroke, device_scale),
-          6.0,
-          6.0,
-      )
-    _icons.draw_rename(
-        painter,
-        QtCore.QRectF(tmp_rename_rect).adjusted(3.0, 3.0, -3.0, -3.0),
-        self._color("text_primary" if tmp_rename_hovered else "text_secondary"),
-    )
 
     tmp_update_hovered = tmp_hovered and self._hovered_action == "update"
     if tmp_update_hovered:
@@ -1148,6 +1073,21 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         painter,
         QtCore.QRectF(tmp_update_rect).adjusted(3.0, 3.0, -3.0, -3.0),
         self._color("text_primary" if tmp_update_hovered else "text_secondary"),
+    )
+
+    tmp_rename_hovered = tmp_hovered and self._hovered_action == "rename"
+    if tmp_rename_hovered:
+      painter.setPen(QtGui.QPen(self._color("border_strong"), tmp_stroke))
+      painter.setBrush(self._color("surface_card"))
+      painter.drawRoundedRect(
+          _aligned_stroke_rect(tmp_rename_rect, tmp_stroke, device_scale),
+          6.0,
+          6.0,
+      )
+    _icons.draw_rename(
+        painter,
+        QtCore.QRectF(tmp_rename_rect).adjusted(3.0, 3.0, -3.0, -3.0),
+        self._color("text_primary" if tmp_rename_hovered else "text_secondary"),
     )
 
     tmp_delete_hovered = tmp_hovered and self._hovered_action == "delete"
@@ -1253,6 +1193,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
             tmp_editor,
         )
     )
+    if self._tooltip_filter is not None:
+      tmp_editor.installEventFilter(self._tooltip_filter)
     return tmp_editor
 
   def updateEditorGeometry(
@@ -1334,7 +1276,32 @@ class _ScenesListView(QtWidgets.QListView):
     """Action button hit on press (``delete``, ``update``), or None."""
     self._drop_slot: int | None = None
     """Insertion gap index painted during row drag, or None when idle."""
+    self._show_tooltip_callback: Callable[..., None] | None = None
+    """Optional callback displaying the panel's translucent rounded tooltip."""
+    self._hide_tooltip_callback: Callable[[], None] | None = None
+    """Optional callback hiding the panel's translucent rounded tooltip."""
+    self._active_tooltip_rect_callback: (
+        Callable[[], QtCore.QRect] | None
+    ) = None
+    """Optional callback returning the viewport rect for the open tooltip."""
     self._sync_viewport_palette()
+
+  def set_tooltip_callbacks(
+      self,
+      show_callback: Callable[..., None],
+      hide_callback: Callable[[], None],
+      active_rectangle_callback: Callable[[], QtCore.QRect],
+  ) -> None:
+    """Wires panel-owned rounded tooltip handlers onto the scenes list view.
+
+    Args:
+      show_callback: Displays a rounded tooltip at a global point.
+      hide_callback: Hides the currently open rounded tooltip.
+      active_rectangle_callback: Returns the active viewport hit rectangle.
+    """
+    self._show_tooltip_callback = show_callback
+    self._hide_tooltip_callback = hide_callback
+    self._active_tooltip_rect_callback = active_rectangle_callback
 
   def _sync_viewport_palette(self) -> None:
     """Applies panel background roles directly to view and viewport palettes."""
@@ -1521,6 +1488,14 @@ class _ScenesListView(QtWidgets.QListView):
       return
     if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
       tmp_position = event.position().toPoint()
+      if self._active_tooltip_rect_callback is not None:
+        tmp_active_rectangle = self._active_tooltip_rect_callback()
+        if (
+            not tmp_active_rectangle.isNull()
+            and not tmp_active_rectangle.contains(tmp_position)
+            and self._hide_tooltip_callback is not None
+        ):
+          self._hide_tooltip_callback()
       tmp_index = self.indexAt(tmp_position)
       if tmp_index.isValid():
         self._update_hover(
@@ -1536,12 +1511,14 @@ class _ScenesListView(QtWidgets.QListView):
     Args:
       event: Qt leave event.
     """
+    if self._hide_tooltip_callback is not None:
+      self._hide_tooltip_callback()
     if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
       self._update_hover(-1, None)
     super().leaveEvent(event)
 
   def viewportEvent(self, event: QtCore.QEvent) -> bool:
-    """Shows contextual tooltips for per-row Update and Delete buttons.
+    """Shows translucent rounded tooltips for row actions and scene messages.
 
     Args:
       event: Qt viewport event.
@@ -1556,33 +1533,44 @@ class _ScenesListView(QtWidgets.QListView):
       tmp_index = self.indexAt(tmp_position)
       tmp_action = self._action_at(tmp_index, tmp_position)
       tmp_delegate = self.itemDelegate()
-      if tmp_action in ("rename", "update", "delete") and isinstance(
-          tmp_delegate, _SceneItemDelegate
+      if (
+          tmp_action in ("update", "rename", "delete")
+          and isinstance(tmp_delegate, _SceneItemDelegate)
+          and self._show_tooltip_callback is not None
       ):
         tmp_row_rectangle = self.visualRect(tmp_index)
-        if tmp_action == "rename":
-          QtWidgets.QToolTip.showText(
-              event.globalPos(),
-              "Rename scene",
-              self.viewport(),
-              tmp_delegate.rename_button_rect(tmp_row_rectangle),
-          )
-          return True
         if tmp_action == "update":
-          QtWidgets.QToolTip.showText(
+          self._show_tooltip_callback(
               event.globalPos(),
               "Update scene with current view",
-              self.viewport(),
               tmp_delegate.update_button_rect(tmp_row_rectangle),
           )
           return True
-        QtWidgets.QToolTip.showText(
+        if tmp_action == "rename":
+          self._show_tooltip_callback(
+              event.globalPos(),
+              "Rename scene",
+              tmp_delegate.rename_button_rect(tmp_row_rectangle),
+          )
+          return True
+        self._show_tooltip_callback(
             event.globalPos(),
             "Delete scene",
-            self.viewport(),
             tmp_delegate.delete_button_rect(tmp_row_rectangle),
         )
         return True
+      if tmp_index.isValid() and self._show_tooltip_callback is not None:
+        tmp_message = tmp_index.data(int(QtCore.Qt.ItemDataRole.ToolTipRole))
+        if tmp_message:
+          self._show_tooltip_callback(
+              event.globalPos(),
+              str(tmp_message),
+              self.visualRect(tmp_index),
+          )
+          return True
+      if self._hide_tooltip_callback is not None:
+        self._hide_tooltip_callback()
+      return True
     return super().viewportEvent(event)
 
   def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
@@ -1591,6 +1579,8 @@ class _ScenesListView(QtWidgets.QListView):
     Args:
       event: Qt mouse press event.
     """
+    if self._hide_tooltip_callback is not None:
+      self._hide_tooltip_callback()
     tmp_position = event.position().toPoint()
     tmp_index = self.indexAt(tmp_position)
     if event.button() == QtCore.Qt.MouseButton.RightButton:
@@ -1693,28 +1683,27 @@ class _ScenesListView(QtWidgets.QListView):
   def build_context_menu(
       self, index: QtCore.QModelIndex
   ) -> QtWidgets.QMenu:
-    """Builds the themed context menu with icons for the given scene row.
+    """Builds a rounded translucent context menu with Update, Rename, Delete.
 
     Args:
       index: Model index for the targeted row.
 
     Returns:
-      Populated ``QMenu`` with Recall, Update, Rename, and Delete actions.
+      Populated ``QMenu`` with Update, Rename, and Delete actions.
     """
     tmp_name = str(index.data() or "")
     tmp_menu = QtWidgets.QMenu(self)
     tmp_menu.setObjectName("scenes_context_menu")
+    tmp_menu.setWindowFlags(
+        tmp_menu.windowFlags()
+        | QtCore.Qt.WindowType.FramelessWindowHint
+        | QtCore.Qt.WindowType.NoDropShadowWindowHint
+    )
+    tmp_menu.setAttribute(
+        QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True
+    )
     tmp_menu.setStyleSheet(_theme.build_context_menu_stylesheet(self._palette))
 
-    tmp_recall = tmp_menu.addAction(
-        _icons.make_icon(_icons.draw_play, 14, self._palette.text_primary),
-        "Recall",
-    )
-    tmp_recall.triggered.connect(
-        lambda _checked=False, scene_name=tmp_name: self.recall_requested.emit(
-            scene_name
-        )
-    )
     tmp_update = tmp_menu.addAction(
         _icons.make_icon(_icons.draw_refresh, 14, self._palette.text_primary),
         "Update",
@@ -1957,6 +1946,228 @@ def _apply_theme_if_alive(
     tmp_widget.apply_theme(scheme)
   except RuntimeError:
     return
+
+
+class _RoundedToolTip(QtWidgets.QWidget):
+  """Translucent frameless rounded tooltip widget without white corner bleed."""
+
+  def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+    """Initializes the rounded tooltip popup and its auto-hide timer.
+
+    Args:
+      parent: Optional parent widget owning the tooltip lifetime.
+    """
+    super().__init__(
+        parent,
+        QtCore.Qt.WindowType.ToolTip
+        | QtCore.Qt.WindowType.FramelessWindowHint
+        | QtCore.Qt.WindowType.NoDropShadowWindowHint,
+    )
+    self.setObjectName("scenes_tooltip")
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+    self.setAttribute(
+        QtCore.Qt.WidgetAttribute.WA_TransparentForMouseEvents, True
+    )
+    self._palette = _theme.palette_for(_theme.detect_color_scheme())
+    """Semantic palette controlling background, border, and text colors."""
+    self._text = ""
+    """Current tooltip copy rendered inside the rounded popup."""
+    self._active_rectangle = QtCore.QRect()
+    """Viewport hit rectangle bounding the hovered row action tooltip."""
+    self._anchor_widget: QtWidgets.QWidget | None = None
+    """Optional anchored widget owning the current tooltip."""
+    self._hide_timer = QtCore.QTimer(self)
+    """Single-shot timer automatically hiding tooltips after 10 seconds."""
+    self._hide_timer.setSingleShot(True)
+    self._hide_timer.timeout.connect(self.hide_tip)
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Applies the active dark or light palette and schedules a repaint.
+
+    Args:
+      palette: Active semantic theme palette.
+    """
+    self._palette = palette
+    self.update()
+
+  def active_rectangle(self) -> QtCore.QRect:
+    """Returns the viewport rectangle bound to the active row tooltip.
+
+    Returns:
+      Viewport rectangle, or an empty ``QRect`` for standard widgets.
+    """
+    return QtCore.QRect(self._active_rectangle)
+
+  def _tip_font(self) -> QtGui.QFont:
+    """Builds the crisp 11 px tooltip label font.
+
+    Returns:
+      Tooltip font configured with ``11 px`` height.
+    """
+    tmp_font = QtGui.QFont(self.font())
+    tmp_font.setPixelSize(11)
+    tmp_font.setWeight(QtGui.QFont.Weight.Normal)
+    return tmp_font
+
+  def show_tip(
+      self,
+      global_position: QtCore.QPoint,
+      text: str,
+      active_rectangle: QtCore.QRect | None = None,
+      anchor_widget: QtWidgets.QWidget | None = None,
+  ) -> None:
+    """Shows a rounded tooltip near ``global_position`` clamped to the screen.
+
+    Args:
+      global_position: Cursor or target anchor position in screen coords.
+      text: Tooltip text to display.
+      active_rectangle: Optional viewport rectangle scoping row action tips.
+      anchor_widget: Optional widget triggering the tooltip.
+    """
+    if not text:
+      self.hide_tip()
+      return
+    tmp_metrics = QtGui.QFontMetrics(self._tip_font())
+    tmp_bounds = tmp_metrics.boundingRect(
+        QtCore.QRect(0, 0, 260, 0),
+        int(QtCore.Qt.TextFlag.TextWordWrap),
+        text,
+    )
+    tmp_width = max(36, tmp_bounds.width() + 18)
+    tmp_height = max(24, tmp_bounds.height() + 10)
+    tmp_left = global_position.x() + 12
+    tmp_top = global_position.y() + 16
+    tmp_screen = QtGui.QGuiApplication.screenAt(global_position)
+    if tmp_screen is None:
+      tmp_screen = QtGui.QGuiApplication.primaryScreen()
+    if tmp_screen is not None:
+      tmp_screen_bounds = tmp_screen.availableGeometry()
+      if tmp_top + tmp_height > tmp_screen_bounds.bottom():
+        tmp_top = global_position.y() - tmp_height - 8
+      tmp_left = max(
+          tmp_screen_bounds.left(),
+          min(tmp_left, tmp_screen_bounds.right() - tmp_width + 1),
+      )
+      tmp_top = max(
+          tmp_screen_bounds.top(),
+          min(tmp_top, tmp_screen_bounds.bottom() - tmp_height + 1),
+      )
+
+    self._text = text
+    self._anchor_widget = anchor_widget
+    self._active_rectangle = (
+        QtCore.QRect(active_rectangle)
+        if active_rectangle is not None
+        else QtCore.QRect()
+    )
+    self.resize(tmp_width, tmp_height)
+    self.move(tmp_left, tmp_top)
+    self.show()
+    self.raise_()
+    self.update()
+    self._hide_timer.start(10000)
+
+  def hide_tip(self) -> None:
+    """Hides the rounded tooltip popup and resets active tracking state."""
+    self._hide_timer.stop()
+    self._text = ""
+    self._anchor_widget = None
+    self._active_rectangle = QtCore.QRect()
+    self.hide()
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints an antialiased rounded bubble over a transparent backing.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    tmp_painter = QtGui.QPainter(self)
+    try:
+      tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+      tmp_scale = _painter_device_scale(tmp_painter)
+      tmp_stroke = _aligned_stroke_width(1.0, tmp_scale)
+      tmp_frame = _aligned_stroke_rect(self.rect(), tmp_stroke, tmp_scale)
+      tmp_painter.setPen(
+          QtGui.QPen(
+              _theme.parse_color(self._palette.border_strong), tmp_stroke
+          )
+      )
+      tmp_painter.setBrush(_theme.parse_color(self._palette.surface_menu))
+      tmp_painter.drawRoundedRect(tmp_frame, 6.0, 6.0)
+      tmp_painter.setFont(self._tip_font())
+      tmp_painter.setPen(_theme.parse_color(self._palette.text_primary))
+      tmp_painter.drawText(
+          self.rect().adjusted(9, 5, -9, -5),
+          int(
+              QtCore.Qt.AlignmentFlag.AlignCenter
+              | QtCore.Qt.TextFlag.TextWordWrap
+          ),
+          self._text,
+      )
+    finally:
+      tmp_painter.end()
+
+
+class _PanelTooltipFilter(QtCore.QObject):
+  """Routes Scenes panel widget tooltips through ``_RoundedToolTip``."""
+
+  def __init__(
+      self,
+      panel: ScenesPanelWidget,
+      viewport: QtWidgets.QWidget,
+  ) -> None:
+    """Initializes the tooltip filter bound to ``panel``.
+
+    Args:
+      panel: Owning ``ScenesPanelWidget`` hosting ``tooltip_popup``.
+      viewport: List view viewport whose tooltips are handled directly.
+    """
+    super().__init__(panel)
+    self._panel = panel
+    """Owning panel widget controlling the rounded tooltip popup."""
+    self._viewport = viewport
+    """Scenes list viewport that routes row tooltips itself."""
+
+  def eventFilter(
+      self, watched: QtCore.QObject, event: QtCore.QEvent
+  ) -> bool:
+    """Intercepts Qt ``ToolTip`` and dismissal events on panel widgets.
+
+    Args:
+      watched: Filtered child widget or dock container.
+      event: Incoming Qt event.
+
+    Returns:
+      True when the tooltip event was handled via ``_RoundedToolTip``.
+    """
+    tmp_type = event.type()
+    if tmp_type == QtCore.QEvent.Type.ToolTip and isinstance(
+        event, QtGui.QHelpEvent
+    ):
+      if watched is self._viewport or not isinstance(
+          watched, QtWidgets.QWidget
+      ):
+        return False
+      tmp_text = watched.toolTip()
+      if tmp_text:
+        self._panel.show_tooltip(
+            event.globalPos(), tmp_text, anchor_widget=watched
+        )
+      else:
+        self._panel.hide_tooltip()
+      return True
+    if tmp_type in (
+        QtCore.QEvent.Type.Leave,
+        QtCore.QEvent.Type.MouseButtonPress,
+        QtCore.QEvent.Type.Wheel,
+        QtCore.QEvent.Type.KeyPress,
+        QtCore.QEvent.Type.Hide,
+        QtCore.QEvent.Type.WindowDeactivate,
+        QtCore.QEvent.Type.FocusOut,
+    ):
+      self._panel.hide_tooltip()
+    return False
 
 
 class _ScenesDockTitleBar(QtWidgets.QWidget):
@@ -2219,7 +2430,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.add_button.setFixedHeight(28)
     self.add_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.add_button.setIconSize(QtCore.QSize(14, 14))
-    self.add_button.setToolTip("Save current view as a new scene")
+    self.add_button.setToolTip("Save current view as a new scene (Ctrl+Alt+S)")
     tmp_toolbar.addWidget(self.add_button)
     tmp_toolbar.addStretch(1)
     tmp_top_layout.addLayout(tmp_toolbar)
@@ -2305,13 +2516,17 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.empty_cta_button.setFixedHeight(28)
     self.empty_cta_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.empty_cta_button.setIconSize(QtCore.QSize(14, 14))
-    self.empty_cta_button.setToolTip("Save current view as your first scene")
+    self.empty_cta_button.setToolTip(
+        "Save current view as your first scene (Ctrl+Alt+S)"
+    )
     self.empty_cta_button.clicked.connect(self.add_button.click)
     tmp_empty_layout.addWidget(
         self.empty_cta_button, 0, QtCore.Qt.AlignmentFlag.AlignHCenter
     )
 
-    self._empty_hint = QtWidgets.QLabel("or press Ctrl+F1", self.empty_state)
+    self._empty_hint = QtWidgets.QLabel(
+        "or press Ctrl+Alt+S", self.empty_state
+    )
     """Subtle keyboard shortcut hint below the empty-state CTA."""
     self._empty_hint.setObjectName("scenes_empty_hint")
     self._empty_hint.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
@@ -2324,6 +2539,25 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.list_view.setObjectName("scenes_list_view")
     self.list_view.hide()
     tmp_layout.addWidget(self.list_view, 1)
+
+    self.tooltip_popup = _RoundedToolTip(self)
+    """Translucent rounded tooltip popup used by panel controls and cards."""
+    self._tooltip_filter = _PanelTooltipFilter(self, self.list_view.viewport())
+    """Scoped event filter replacing native opaque tooltips inside panel."""
+    self.list_view.set_tooltip_callbacks(
+        self.show_tooltip,
+        self.hide_tooltip,
+        self.tooltip_popup.active_rectangle,
+    )
+    for tmp_observed in (
+        self,
+        self.add_button,
+        self.empty_cta_button,
+        self.notice_dismiss_button,
+        self.list_view,
+        self.list_view.viewport(),
+    ):
+      tmp_observed.installEventFilter(self._tooltip_filter)
 
     self.apply_theme()
     tmp_self_ref = weakref.ref(self)
@@ -2367,7 +2601,46 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     """
     self._dock_widget = dock_widget
     self._title_bar = title_bar
+    for tmp_observed in (
+        dock_widget,
+        title_bar,
+        title_bar.float_button,
+        title_bar.close_button,
+    ):
+      tmp_observed.installEventFilter(self._tooltip_filter)
     self.apply_theme()
+
+  def show_tooltip(
+      self,
+      global_position: QtCore.QPoint,
+      text: str,
+      active_rectangle: QtCore.QRect | None = None,
+      anchor_widget: QtWidgets.QWidget | None = None,
+  ) -> None:
+    """Displays the rounded panel tooltip popup at ``global_position``.
+
+    Args:
+      global_position: Cursor or anchor point in screen coordinates.
+      text: Tooltip message text.
+      active_rectangle: Optional viewport hit rectangle for list actions.
+      anchor_widget: Optional widget requesting the tooltip.
+    """
+    self.tooltip_popup.show_tip(
+        global_position, text, active_rectangle, anchor_widget
+    )
+
+  def hide_tooltip(self) -> None:
+    """Hides any visible panel tooltip popup."""
+    self.tooltip_popup.hide_tip()
+
+  def hideEvent(self, event: QtGui.QHideEvent) -> None:
+    """Hides active panel tooltips whenever the dock panel hides.
+
+    Args:
+      event: Qt hide event.
+    """
+    self.hide_tooltip()
+    super().hideEvent(event)
 
   def set_scene_count(self, count: int) -> None:
     """Updates the header badge count when scenes are added or removed.
@@ -2422,6 +2695,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
         self._title_bar.apply_palette(tmp_palette)
       self._empty_badge.apply_palette(tmp_palette)
       self.list_view.apply_palette(tmp_palette)
+      self.tooltip_popup.apply_palette(tmp_palette)
       self.add_button.setIcon(
           _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
       )
@@ -2534,7 +2808,16 @@ class ScenesController:
     self._widget.list_view.setModel(self._model)
     self._model.set_rename_handler(self.rename_scene)
     self._delegate.set_palette(self._widget._palette)
+    self._delegate.set_tooltip_filter(self._widget._tooltip_filter)
     self._widget.list_view.setItemDelegate(self._delegate)
+    self._create_shortcut = QtGui.QShortcut(
+        QtGui.QKeySequence("Ctrl+Alt+S"), self._window
+    )
+    """Global window shortcut saving the current view as a new scene."""
+    self._create_shortcut.setContext(
+        QtCore.Qt.ShortcutContext.WindowShortcut
+    )
+    self._create_shortcut.activated.connect(self.create_scene)
     self._widget.add_button.clicked.connect(self.create_scene)
     self._widget.list_view.recall_requested.connect(self.recall_scene)
     self._widget.list_view.update_requested.connect(self.update_scene)
@@ -2787,11 +3070,11 @@ class ScenesController:
       tmp_global = self._widget.list_view.viewport().mapToGlobal(
           tmp_rectangle.center()
       )
-      QtWidgets.QToolTip.showText(
+      self._widget.show_tooltip(
           tmp_global,
           tmp_reason,
-          self._widget.list_view,
           tmp_rectangle,
+          self._widget.list_view,
       )
       print(f" PyMOL+: cannot rename scene {tmp_old_name!r}: {tmp_reason}")
       return False
