@@ -234,6 +234,7 @@ def test_stylesheets_use_integer_pixel_metrics_and_matched_button_heights():
     assert re.search(r"\d+\.\d+px", tmp_panel_css) is None
     assert "height: 26px;" in tmp_panel_css
     assert "border: 1px solid" in tmp_panel_css
+    assert "#scenes_update_button" not in tmp_panel_css
     assert tmp_palette.accent_text in tmp_panel_css
     tmp_header_match = re.search(
         r"#pymol3_panel_scenes QWidget#scenes_title_bar\s*\{([^}]*)\}",
@@ -243,7 +244,12 @@ def test_stylesheets_use_integer_pixel_metrics_and_matched_button_heights():
     tmp_header_block = tmp_header_match.group(1)
     assert "border: none;" in tmp_header_block
     assert "border-bottom" not in tmp_header_block
-    assert "#pymol3_panel_scenes QToolTip" in tmp_panel_css
+    tmp_tooltip_match = re.search(
+        r"#pymol3_panel_scenes QToolTip\s*\{([^}]*)\}",
+        tmp_panel_css,
+    )
+    assert tmp_tooltip_match is not None
+    assert "border-radius: 0px;" in tmp_tooltip_match.group(1)
 
 
 def _count_opaque_pixels(image: qt.QtGui.QImage) -> int:
@@ -382,27 +388,32 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
 
   assert scene_window is not None
   tmp_delegate = _scenes_panel._SceneItemDelegate()
-  tmp_row_rectangle = qt.QtCore.QRect(0, 0, 260, _scenes_panel.ROW_HEIGHT)
+  tmp_row_rectangle = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
 
   tmp_card = tmp_delegate.card_rect(tmp_row_rectangle)
   tmp_thumbnail = tmp_delegate.thumbnail_rect(tmp_row_rectangle)
   tmp_text = tmp_delegate.text_rect(tmp_row_rectangle)
   tmp_editor = tmp_delegate.editor_rect(tmp_row_rectangle)
+  tmp_rename = tmp_delegate.rename_button_rect(tmp_row_rectangle)
   tmp_update = tmp_delegate.update_button_rect(tmp_row_rectangle)
   tmp_delete = tmp_delegate.delete_button_rect(tmp_row_rectangle)
 
   assert tmp_card.height() < tmp_row_rectangle.height()
   assert tmp_thumbnail.size() == qt.QtCore.QSize(96, 54)
+  assert tmp_thumbnail.left() == tmp_card.left() + 10
   assert tmp_card.contains(tmp_thumbnail)
   assert tmp_card.contains(tmp_text)
   assert tmp_card.contains(tmp_editor)
+  assert tmp_card.contains(tmp_rename)
   assert tmp_card.contains(tmp_update)
   assert tmp_card.contains(tmp_delete)
 
   assert not tmp_thumbnail.intersects(tmp_text)
+  assert not tmp_rename.intersects(tmp_update)
   assert not tmp_update.intersects(tmp_delete)
+  assert not tmp_rename.intersects(tmp_delete)
   assert tmp_editor.height() == _scenes_panel.EDITOR_HEIGHT
-  assert tmp_row_rectangle.center().x() < tmp_update.left()
+  assert tmp_row_rectangle.center().x() < tmp_rename.left()
 
 
 def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
@@ -486,6 +497,9 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
     tmp_resting_image = _render_row(1, scale=2.0)
     tmp_selected_image = _render_row(1, selected=True)
     tmp_active_selected_image = _render_row(0, selected=True)
+    tmp_hover_rename_image = _render_row(
+        1, hovered=True, hovered_action="rename"
+    )
     tmp_hover_update_image = _render_row(
         1, hovered=True, hovered_action="update"
     )
@@ -499,6 +513,7 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
     assert tmp_active_image != tmp_resting_image
     assert tmp_selected_image != tmp_resting_image
     assert tmp_active_selected_image != tmp_selected_image
+    assert tmp_hover_rename_image != tmp_hover_update_image
     assert tmp_hover_update_image != tmp_hover_delete_image
     assert tmp_dragged_image != tmp_active_image
 
@@ -648,12 +663,13 @@ def test_hover_tracking_updates_delegate_state_and_clears_on_leave(
   tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
   tmp_view = tmp_widget.list_view
   tmp_delegate = tmp_view.itemDelegate()
-  tmp_view.resize(260, 240)
+  tmp_view.resize(360, 240)
   qt.QtWidgets.QApplication.processEvents()
 
   tmp_row_rectangle = tmp_view.visualRect(tmp_view.model().index(0, 0))
   for tmp_target, tmp_expected_action in (
       (tmp_row_rectangle.center(), None),
+      (tmp_delegate.rename_button_rect(tmp_row_rectangle).center(), "rename"),
       (tmp_delegate.update_button_rect(tmp_row_rectangle).center(), "update"),
       (tmp_delegate.delete_button_rect(tmp_row_rectangle).center(), "delete"),
   ):
@@ -887,7 +903,8 @@ def test_panel_applies_dark_and_light_themes_live(scene_window):
   qt.QtWidgets.QApplication.processEvents()
   assert _theme.LIGHT_PALETTE.surface_panel in tmp_dock.styleSheet()
   assert tmp_widget.styleSheet() == ""
-  assert not tmp_widget.update_button.icon().isNull()
+  assert not hasattr(tmp_widget, "update_button")
+  assert not tmp_widget.empty_cta_button.icon().isNull()
   tmp_light_pixel = tmp_widget.grab().toImage().pixelColor(12, 180)
   assert tmp_light_pixel == qt.QtGui.QColor(_theme.LIGHT_PALETTE.surface_panel)
 
@@ -1096,7 +1113,7 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
 
 
 def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
-  """Header, CTAs, and cards avoid overlap and stay compact across widths.
+  """Header, CTAs, and cards avoid overlap and fit 16 W chars cleanly.
 
   Args:
     scene_window: Main window fixture wired to PyMOL.
@@ -1111,12 +1128,15 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   tmp_title_bar = tmp_dock.titleBarWidget()
   tmp_delegate = tmp_widget.list_view.itemDelegate()
 
-  assert tmp_dock.minimumWidth() == 268
+  assert not hasattr(tmp_widget, "update_button")
+  assert scenes.MAX_SCENE_NAME_LENGTH == 16
+  tmp_min_width = tmp_dock.minimumWidth()
+  assert tmp_min_width >= 344
   assert tmp_title_bar.sizeHint().height() == 36
   assert tmp_title_bar.height() == 36
 
   tmp_dock.show()
-  tmp_dock.resize(268, 460)
+  tmp_dock.resize(tmp_min_width, 460)
   qt.QtWidgets.QApplication.processEvents()
   assert tmp_title_bar.count_label.width() == 18
   assert tmp_title_bar.count_label.height() == 18
@@ -1124,7 +1144,13 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   assert tmp_widget.empty_cta_button.sizeHint().width() < 200
 
   tmp_widget.add_button.click()
-  for tmp_width in (268, 292, 420):
+  tmp_title_font = tmp_widget.list_view.font()
+  tmp_title_font.setPixelSize(13)
+  tmp_title_font.setWeight(qt.QtGui.QFont.Weight.DemiBold)
+  tmp_max_width = qt.QtGui.QFontMetrics(tmp_title_font).horizontalAdvance(
+      "W" * scenes.MAX_SCENE_NAME_LENGTH
+  )
+  for tmp_width in (tmp_min_width, tmp_min_width + 24, 440):
     tmp_dock.resize(tmp_width, 460)
     qt.QtWidgets.QApplication.processEvents()
     tmp_title_bottom = tmp_title_bar.geometry().bottom() + 1
@@ -1133,19 +1159,15 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
     tmp_add_top = (
         tmp_widget.add_button.mapTo(tmp_dock, qt.QtCore.QPoint(0, 0)).y()
     )
-    tmp_update_top = (
-        tmp_widget.update_button.mapTo(tmp_dock, qt.QtCore.QPoint(0, 0)).y()
-    )
     assert tmp_add_top >= tmp_title_bottom + 6
-    assert tmp_update_top >= tmp_title_bottom + 6
     assert tmp_widget.add_button.height() == 28
-    assert tmp_widget.update_button.height() == 28
     assert tmp_widget.add_button.width() < 160
     assert tmp_widget.add_button.geometry().left() == 10
     tmp_row_rectangle = qt.QtCore.QRect(
         0, 0, tmp_widget.list_view.viewport().width(), 76
     )
     assert tmp_delegate.card_rect(tmp_row_rectangle).left() == 10
+    assert tmp_max_width <= tmp_delegate.text_rect(tmp_row_rectangle).width()
 
 
 def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
@@ -1165,12 +1187,12 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
   tmp_model.set_entries(
       [
           _scenes_panel._SceneEntry(
-              name="Binding Pocket Alpha",
+              name="Binding Pocket 1",
               pixmap=tmp_pixmap,
               message="Detailed overview",
           )
       ],
-      current_name="Binding Pocket Alpha",
+      current_name="Binding Pocket 1",
   )
   tmp_delegate = _scenes_panel._SceneItemDelegate()
   tmp_delegate.set_palette(_theme.DARK_PALETTE)
@@ -1263,11 +1285,12 @@ def test_change_event_clears_thumbnail_cache_on_font_or_dpr_change(
 
 
 def test_all_panel_buttons_provide_tooltips(scene_window):
-  """All header, toolbar, empty-state, and dismiss buttons have tooltips.
+  """All panel buttons provide tooltips without opaque white border corners.
 
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
+  from pymol3 import _theme
   from pymol3 import scenes
   from pymol3 import ui
 
@@ -1277,26 +1300,12 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   tmp_widget = tmp_dock.widget()
   tmp_title_bar = tmp_dock.titleBarWidget()
 
+  assert not hasattr(tmp_widget, "update_button")
   assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
   assert bool(tmp_title_bar.close_button.toolTip())
   assert bool(tmp_widget.add_button.toolTip())
   assert bool(tmp_widget.empty_cta_button.toolTip())
   assert bool(tmp_widget.notice_dismiss_button.toolTip())
-  assert tmp_widget.update_button.testAttribute(
-      qt.QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips
-  )
-  assert not tmp_widget.update_button.isEnabled()
-  assert "select" in tmp_widget.update_button.toolTip().lower()
-
-  tmp_widget.add_button.click()
-  tmp_widget.list_view.setCurrentIndex(
-      tmp_widget.list_view.model().index(0, 0)
-  )
-  assert tmp_widget.update_button.isEnabled()
-  assert (
-      tmp_widget.update_button.toolTip()
-      == "Update selected scene with current view"
-  )
 
   tmp_dock.setFloating(True)
   qt.QtWidgets.QApplication.processEvents()
@@ -1304,3 +1313,217 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   tmp_dock.setFloating(False)
   qt.QtWidgets.QApplication.processEvents()
   assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
+
+  tmp_dock.show()
+  try:
+    for tmp_scheme, tmp_palette in (
+        (_theme.LIGHT, _theme.LIGHT_PALETTE),
+        (_theme.DARK, _theme.DARK_PALETTE),
+    ):
+      tmp_widget.apply_theme(tmp_scheme)
+      qt.QtWidgets.QToolTip.showText(
+          tmp_dock.mapToGlobal(qt.QtCore.QPoint(24, 24)),
+          "Delete scene",
+          tmp_dock,
+      )
+      qt.QtWidgets.QApplication.processEvents()
+      tmp_tips = [
+          tmp_item
+          for tmp_item in qt.QtWidgets.QApplication.allWidgets()
+          if tmp_item.metaObject().className() == "QTipLabel"
+          and tmp_item.isVisible()
+      ]
+      assert tmp_tips
+      tmp_image = tmp_tips[-1].grab().toImage()
+      assert tmp_image.pixelColor(0, 0) == qt.QtGui.QColor(
+          tmp_palette.border_strong
+      )
+      qt.QtWidgets.QToolTip.hideText()
+      qt.QtWidgets.QApplication.processEvents()
+  finally:
+    qt.QtWidgets.QToolTip.hideText()
+
+
+def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
+  """Clicking row Rename opens an ASCII/length-bounded editor without recall.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
+  tmp_widget = tmp_dock.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_view.resize(360, 260)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_row_rectangle = tmp_view.visualRect(tmp_view.model().index(0, 0))
+  tmp_center = tmp_view.itemDelegate().rename_button_rect(
+      tmp_row_rectangle
+  ).center()
+  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_center),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  tmp_view.mouseReleaseEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonRelease,
+          qt.QtCore.QPointF(tmp_center),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
+          tmp_button,
+          qt.QtCore.Qt.MouseButton.NoButton,
+          tmp_modifiers,
+      )
+  )
+
+  assert tmp_view.state() == qt.QtWidgets.QAbstractItemView.State.EditingState
+  assert pymol.cmd.get("scene_current_name") == "002"
+  tmp_editor = tmp_view.findChild(qt.QtWidgets.QLineEdit)
+  assert tmp_editor is not None
+  assert tmp_editor.maxLength() == scenes.MAX_SCENE_NAME_LENGTH
+  assert tmp_editor.validator() is not None
+  tmp_editor.clear()
+  for tmp_char in "café 01":
+    tmp_press = qt.QtGui.QKeyEvent(
+        qt.QtCore.QEvent.Type.KeyPress,
+        0,
+        qt.QtCore.Qt.KeyboardModifier.NoModifier,
+        tmp_char,
+    )
+    qt.QtWidgets.QApplication.sendEvent(tmp_editor, tmp_press)
+  assert tmp_editor.text() == "caf 01"
+
+
+def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
+    scene_window, monkeypatch
+):
+  """Cards render Active view, Scene #X, trash/rename icons, and no grip dots.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+    monkeypatch: Observes icon drawers while forwarding rendering.
+  """
+  from pymol3 import _icons
+  from pymol3 import _scenes_panel
+  from pymol3 import _theme
+
+  assert scene_window is not None
+  tmp_calls = []
+  for tmp_name in ("draw_drag_grip", "draw_trash", "draw_rename", "draw_close"):
+    tmp_original = getattr(_icons, tmp_name)
+
+    def _make_spy(drawer_name: str, drawer_fn):
+      """Creates a spy wrapper recording icon drawer invocations.
+
+      Args:
+        drawer_name: Attribute name on ``_icons``.
+        drawer_fn: Original drawer callback being wrapped.
+
+      Returns:
+        Wrapped drawer callback forwarding all arguments.
+      """
+      def _spy(painter, rectangle, color):
+        """Records ``drawer_name`` and delegates painting.
+
+        Args:
+          painter: Active Qt painter.
+          rectangle: Target icon rectangle.
+          color: Stroke or fill color.
+
+        Returns:
+          Result returned by ``drawer_fn``.
+        """
+        tmp_calls.append(drawer_name)
+        return drawer_fn(painter, rectangle, color)
+
+      return _spy
+
+    monkeypatch.setattr(_icons, tmp_name, _make_spy(tmp_name, tmp_original))
+
+  tmp_drawn_texts = []
+
+  class _SpyPainter(qt.QtGui.QPainter):
+    """QPainter subclass recording every ``drawText`` string."""
+
+    def drawText(self, *args, **kwargs):
+      """Records rendered text strings and forwards to Qt.
+
+      Args:
+        *args: Positional Qt ``drawText`` arguments.
+        **kwargs: Keyword Qt ``drawText`` arguments.
+
+      Returns:
+        Result from ``QPainter.drawText``.
+      """
+      if len(args) >= 3 and isinstance(args[2], str):
+        tmp_drawn_texts.append(args[2])
+      return super().drawText(*args, **kwargs)
+
+  tmp_model = _scenes_panel._ScenesListModel()
+  tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#9B0034"))
+  tmp_model.set_entries(
+      [
+          _scenes_panel._SceneEntry(
+              name="Binding Pocket 1",
+              pixmap=tmp_pixmap,
+              message="",
+          ),
+          _scenes_panel._SceneEntry(
+              name="Overview",
+              pixmap=None,
+              message="",
+          ),
+      ],
+      current_name="Binding Pocket 1",
+  )
+  tmp_delegate = _scenes_panel._SceneItemDelegate()
+  tmp_delegate.set_palette(_theme.LIGHT_PALETTE)
+
+  tmp_canvas = qt.QtGui.QImage(
+      344,
+      _scenes_panel.ROW_HEIGHT,
+      qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+  )
+  for tmp_row, tmp_flags in (
+      (
+          0,
+          qt.QtWidgets.QStyle.StateFlag.State_Enabled
+          | qt.QtWidgets.QStyle.StateFlag.State_Selected,
+      ),
+      (1, qt.QtWidgets.QStyle.StateFlag.State_Enabled),
+  ):
+    tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+    tmp_delegate.set_hover_state(tmp_row)
+    tmp_option = qt.QtWidgets.QStyleOptionViewItem()
+    tmp_option.rect = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+    tmp_option.state = tmp_flags
+    tmp_painter = _SpyPainter(tmp_canvas)
+    try:
+      tmp_delegate.paint(tmp_painter, tmp_option, tmp_model.index(tmp_row, 0))
+    finally:
+      tmp_painter.end()
+
+  assert "draw_drag_grip" not in tmp_calls
+  assert "draw_close" not in tmp_calls
+  assert "draw_trash" in tmp_calls
+  assert "draw_rename" in tmp_calls
+  assert "Active view" in tmp_drawn_texts
+  assert "Scene #1" in tmp_drawn_texts
+  assert "Scene #2" in tmp_drawn_texts
+  assert not any("#1 · Active view" in tmp_text for tmp_text in tmp_drawn_texts)
+  assert not any("..." in tmp_text for tmp_text in tmp_drawn_texts)

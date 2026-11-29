@@ -33,6 +33,9 @@ RESERVED_SCENE_NAMES = frozenset({"*", "new", "auto"})
 MAX_THUMBNAIL_RETRIES = 5
 """Maximum idle ticks to retry an empty or unrendered scene thumbnail."""
 
+MAX_SCENE_NAME_LENGTH = 16
+"""Maximum printable-ASCII character length shown without ellipsis."""
+
 _CONTROLLER_ATTRIBUTE = "_pymol3_scenes_controller"
 """Main window attribute storing the active scenes controller."""
 
@@ -63,6 +66,16 @@ def validate_scene_name(
     return None, "Scene name cannot be empty."
   if "\n" in tmp_cleaned or "\r" in tmp_cleaned:
     return None, "Scene name cannot contain line breaks."
+  if not tmp_cleaned.isascii() or any(
+      ord(tmp_char) < 32 or ord(tmp_char) > 126
+      for tmp_char in tmp_cleaned
+  ):
+    return None, "Scene name must use printable ASCII characters only."
+  if len(tmp_cleaned) > MAX_SCENE_NAME_LENGTH:
+    return (
+        None,
+        f"Scene name can be at most {MAX_SCENE_NAME_LENGTH} characters.",
+    )
   if tmp_cleaned in RESERVED_SCENE_NAMES:
     return None, f"{tmp_cleaned!r} is a reserved PyMOL scene key."
   if tmp_cleaned in existing_names:

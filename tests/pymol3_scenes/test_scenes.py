@@ -122,6 +122,39 @@ def _simulate_delete_button_click(view, row: int) -> None:
   view.mouseReleaseEvent(tmp_release)
 
 
+def _simulate_update_button_click(view, row: int) -> None:
+  """Simulates a left-click on a row's inline update button.
+
+  Args:
+    view: The scenes list view.
+    row: Zero-based row index whose update button to click.
+  """
+  tmp_index = view.model().index(row, 0)
+  tmp_rectangle = view.visualRect(tmp_index)
+  tmp_button_rectangle = view.itemDelegate().update_button_rect(tmp_rectangle)
+  tmp_center = tmp_button_rectangle.center()
+  tmp_mouse_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
+  tmp_press = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonPress,
+      qt.QtCore.QPointF(tmp_center),
+      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
+      tmp_mouse_button,
+      tmp_mouse_button,
+      tmp_modifiers,
+  )
+  tmp_release = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonRelease,
+      qt.QtCore.QPointF(tmp_center),
+      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
+      tmp_mouse_button,
+      qt.QtCore.Qt.MouseButton.NoButton,
+      tmp_modifiers,
+  )
+  view.mousePressEvent(tmp_press)
+  view.mouseReleaseEvent(tmp_release)
+
+
 def test_import_needs_no_qt_binding():
   """Importing pymol3.scenes loads no Qt binding in a fresh interpreter."""
   tmp_environment = dict(os.environ)
@@ -155,7 +188,7 @@ def test_empty_state_and_plus_creates_numbered_scenes(scene_window):
   tmp_widget = tmp_panel.dock_widget.widget()
   assert not tmp_widget.empty_label.isHidden()
   assert tmp_widget.list_view.isHidden()
-  assert not tmp_widget.update_button.isEnabled()
+  assert not hasattr(tmp_widget, "update_button")
 
   tmp_widget.add_button.click()
   tmp_widget.add_button.click()
@@ -247,11 +280,12 @@ def test_update_stores_current_screen_and_keeps_target_message(scene_window):
   scenes.ready(scene_window)
   tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
   tmp_view = tmp_widget.list_view
+  tmp_view.resize(360, 300)
+  qt.QtWidgets.QApplication.processEvents()
   tmp_view.setCurrentIndex(tmp_view.model().index(0, 0))
   assert pymol.cmd.get("scene_current_name") == "002"
-  assert tmp_widget.update_button.isEnabled()
 
-  tmp_widget.update_button.click()
+  _simulate_update_button_click(tmp_view, 0)
   assert pymol.cmd.get_scene_message("001") == "Keep alpha message"
   assert pymol.cmd.get_scene_message("002") == "Beta message"
   assert pymol.cmd.get("scene_current_name") == "001"
@@ -427,7 +461,19 @@ def test_rename_via_f2_and_double_click_updates_pymol_preserving_spaces(
 
 @pytest.mark.parametrize(
     "bad_name",
-    ["001", "", "   ", "*", "new", "auto", "line\nbreak"],
+    [
+        "001",
+        "",
+        "   ",
+        "*",
+        "new",
+        "auto",
+        "line\nbreak",
+        "café",
+        "α-helix",
+        "tab\tname",
+        "W" * 17,
+    ],
 )
 def test_rename_refuses_duplicate_empty_and_reserved_names(
     scene_window, capsys, bad_name

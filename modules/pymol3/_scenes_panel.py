@@ -45,10 +45,10 @@ CARD_RADIUS = 10
 ROW_HEIGHT = 76
 """Outer height in pixels allocated to each scene card slot."""
 
-DELETE_BUTTON_SIZE = 24
+DELETE_BUTTON_SIZE = 22
 """Square size in pixels of each per-row action button hit target."""
 
-ACTION_BUTTON_SIZE = 24
+ACTION_BUTTON_SIZE = 22
 """Square size in pixels of row hover action buttons."""
 
 EDITOR_HEIGHT = 26
@@ -481,7 +481,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     self._hovered_row = -1
     """Row index currently under the pointer, or -1."""
     self._hovered_action: str | None = None
-    """Hovered row action key (``update`` or ``delete``), or None."""
+    """Hovered row action key (``rename``, ``update``, or ``delete``)."""
     self._editing_row = -1
     """Row index currently holding an active inline editor, or -1."""
     self._dragged_row = -1
@@ -526,7 +526,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
 
     Args:
       row: Zero-based hovered row index, or -1 when pointer left.
-      action: Hovered action identifier (``update`` or ``delete``), or None.
+      action: Hovered action identifier (``rename``, ``update``, or ``delete``).
     """
     self._hovered_row = row
     self._hovered_action = action
@@ -589,17 +589,19 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       _index: Model index (unused).
 
     Returns:
-      Preferred card slot size at least ``268 x ROW_HEIGHT``.
+      Preferred card slot size at least ``320 x ROW_HEIGHT``.
     """
     tmp_title_font, tmp_meta_font = self._card_fonts(option.font)
     tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
     tmp_text_height = (
         QtGui.QFontMetrics(tmp_title_font).height()
-        + 3
+        + 2
         + QtGui.QFontMetrics(tmp_meta_font).height()
+        + 4
+        + 16
     )
-    tmp_height = max(ROW_HEIGHT, tmp_text_height + 28)
-    return QtCore.QSize(268, tmp_height)
+    tmp_height = max(ROW_HEIGHT, tmp_text_height + 20)
+    return QtCore.QSize(320, tmp_height)
 
   def card_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
     """Computes the inner rounded card bounding box aligned to the 10 px grid.
@@ -617,18 +619,6 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         max(0, row_rect.height() - 8),
     )
 
-  def _grip_rect(self, card: QtCore.QRect) -> QtCore.QRect:
-    """Computes the drag-grip dot cluster rectangle on the left of a card.
-
-    Args:
-      card: Inner card bounding box.
-
-    Returns:
-      Grip target rectangle positioned clear of the active accent bar.
-    """
-    tmp_top = card.top() + (card.height() - 16) // 2
-    return QtCore.QRect(card.left() + 7, tmp_top, 9, 16)
-
   def thumbnail_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
     """Computes the 16:9 thumbnail bounding rectangle inside ``row_rect``.
 
@@ -641,7 +631,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_card = self.card_rect(row_rect)
     tmp_top = tmp_card.top() + (tmp_card.height() - THUMBNAIL_HEIGHT) // 2
     return QtCore.QRect(
-        tmp_card.left() + 18,
+        tmp_card.left() + 10,
         tmp_top,
         THUMBNAIL_WIDTH,
         THUMBNAIL_HEIGHT,
@@ -654,10 +644,10 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Square action rectangle near the card's right edge.
+      Square action rectangle near the card's bottom-right corner.
     """
     tmp_card = self.card_rect(row_rect)
-    tmp_top = tmp_card.top() + (tmp_card.height() - ACTION_BUTTON_SIZE) // 2
+    tmp_top = tmp_card.bottom() - ACTION_BUTTON_SIZE - 6
     tmp_left = tmp_card.right() - ACTION_BUTTON_SIZE - 8
     return QtCore.QRect(
         tmp_left, tmp_top, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE
@@ -673,7 +663,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       Square action rectangle immediately left of the delete button.
     """
     tmp_delete = self.delete_button_rect(row_rect)
-    tmp_left = tmp_delete.left() - ACTION_BUTTON_SIZE - 4
+    tmp_left = tmp_delete.left() - ACTION_BUTTON_SIZE - 2
     return QtCore.QRect(
         tmp_left,
         tmp_delete.top(),
@@ -681,25 +671,42 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         ACTION_BUTTON_SIZE,
     )
 
-  def text_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the resting text area between the thumbnail and action buttons.
+  def rename_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the hit target rectangle for the row's inline rename button.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Content rectangle for title and metadata lines.
+      Square action rectangle immediately left of the update button.
+    """
+    tmp_update = self.update_button_rect(row_rect)
+    tmp_left = tmp_update.left() - ACTION_BUTTON_SIZE - 2
+    return QtCore.QRect(
+        tmp_left,
+        tmp_update.top(),
+        ACTION_BUTTON_SIZE,
+        ACTION_BUTTON_SIZE,
+    )
+
+  def text_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the full-width Line 1 content area inside a scene card.
+
+    Args:
+      row_rect: Outer bounding rectangle of the row slot.
+
+    Returns:
+      Content rectangle for scene title, subtitle, and status badge.
     """
     tmp_card = self.card_rect(row_rect)
     tmp_thumb = self.thumbnail_rect(row_rect)
-    tmp_update = self.update_button_rect(row_rect)
     tmp_left = tmp_thumb.right() + 10
-    tmp_right = tmp_update.left() - 6
+    tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
         tmp_card.top() + 8,
-        max(0, tmp_right - tmp_left),
-        max(28, tmp_card.height() - 16),
+        max(0, tmp_right - tmp_left + 1),
+        max(20, tmp_card.height() - 16),
     )
 
   def editor_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
@@ -717,7 +724,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
-        tmp_card.top() + 8,
+        tmp_card.top() + 6,
         max(0, tmp_right - tmp_left),
         EDITOR_HEIGHT,
     )
@@ -820,13 +827,6 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       painter.setBrush(self._color("accent"))
       painter.drawRoundedRect(tmp_bar, 1.5, 1.5)
 
-    if hovered or selected:
-      _icons.draw_drag_grip(
-          painter,
-          QtCore.QRectF(self._grip_rect(card)),
-          self._color("text_muted"),
-      )
-
   def _paint_thumbnail(
       self,
       painter: QtGui.QPainter,
@@ -926,15 +926,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """
     tmp_card = self.card_rect(row_rect)
     tmp_base_area = self.text_rect(row_rect)
-    tmp_right_limit = (
-        tmp_base_area.left() + tmp_base_area.width() - 1
-        if show_actions and tmp_base_area.width() > 0
-        else tmp_base_area.left() - 1
-        if show_actions
-        else tmp_card.right() - 10
-    )
-    tmp_content_width = max(0, tmp_right_limit - tmp_base_area.left() + 1)
-    if tmp_content_width <= 4:
+    tmp_title_width = tmp_base_area.width()
+    if tmp_title_width <= 4:
       return
 
     tmp_title_font, tmp_meta_font = self._card_fonts(base_font)
@@ -947,47 +940,70 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_meta_metrics = QtGui.QFontMetrics(tmp_meta_font)
     tmp_title_height = tmp_title_metrics.height()
     tmp_meta_height = tmp_meta_metrics.height()
-    tmp_line_gap = 3
-    tmp_text_total = tmp_title_height + tmp_line_gap + tmp_meta_height
-    tmp_block_top = tmp_card.top() + max(
-        6,
-        (tmp_card.height() - tmp_text_total) // 2,
-    )
-
-    tmp_title_width = tmp_content_width
-    tmp_badge_width = 0
-    if (
-        current
-        and not show_actions
-        and not editing
-        and tmp_content_width >= 104
-    ):
-      tmp_badge_width = 44
-      tmp_title_width = tmp_content_width - tmp_badge_width - 6
 
     tmp_title_rect = QtCore.QRect(
-        tmp_base_area.left(), tmp_block_top, tmp_title_width, tmp_title_height
+        tmp_base_area.left(),
+        tmp_card.top() + 8,
+        tmp_title_width,
+        tmp_title_height,
     )
     if not editing:
       painter.setFont(tmp_title_font)
       painter.setPen(self._color("text_primary"))
-      tmp_elided_name = tmp_title_metrics.elidedText(
-          name, QtCore.Qt.TextElideMode.ElideRight, tmp_title_rect.width()
-      )
       painter.drawText(
           tmp_title_rect,
           QtCore.Qt.AlignmentFlag.AlignVCenter
           | QtCore.Qt.AlignmentFlag.AlignLeft,
-          tmp_elided_name,
+          name,
       )
 
-    if tmp_badge_width > 0:
-      tmp_badge_top = (
-          float(tmp_title_rect.top())
-          + max(0.0, float(tmp_title_height - 16)) / 2.0
+    tmp_first_line = message.splitlines()[0].strip() if message.strip() else ""
+    tmp_meta_text = (
+        f"Scene #{row_index + 1} · {tmp_first_line}"
+        if tmp_first_line
+        else f"Scene #{row_index + 1}"
+    )
+
+    tmp_meta_right = (
+        self.rename_button_rect(row_rect).left() - 6
+        if show_actions
+        else tmp_card.right() - 10
+    )
+    tmp_meta_width = max(0, tmp_meta_right - tmp_base_area.left() + 1)
+    tmp_meta_rect = QtCore.QRect(
+        tmp_base_area.left(),
+        tmp_title_rect.bottom() + 1 + 2,
+        tmp_meta_width,
+        tmp_meta_height,
+    )
+    if tmp_meta_width > 0:
+      painter.setFont(tmp_meta_font)
+      painter.setPen(
+          self._color("accent_text" if current else "text_secondary")
       )
+      painter.drawText(
+          tmp_meta_rect,
+          QtCore.Qt.AlignmentFlag.AlignVCenter
+          | QtCore.Qt.AlignmentFlag.AlignLeft,
+          tmp_meta_metrics.elidedText(
+              tmp_meta_text,
+              QtCore.Qt.TextElideMode.ElideRight,
+              tmp_meta_rect.width(),
+          ),
+      )
+
+    if current and tmp_meta_width > 0:
+      tmp_badge_font = QtGui.QFont(base_font)
+      tmp_badge_font.setPixelSize(10)
+      tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
+      tmp_badge_metrics = QtGui.QFontMetrics(tmp_badge_font)
+      tmp_badge_width = min(
+          tmp_meta_width,
+          max(64, tmp_badge_metrics.horizontalAdvance("Active view") + 12),
+      )
+      tmp_badge_top = float(tmp_meta_rect.bottom() + 1 + 4)
       tmp_badge_rect = QtCore.QRectF(
-          float(tmp_base_area.left() + tmp_content_width - tmp_badge_width),
+          float(tmp_base_area.left()),
           tmp_badge_top,
           float(tmp_badge_width),
           16.0,
@@ -995,43 +1011,11 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
       painter.setBrush(self._color("accent_subtle"))
       painter.drawRoundedRect(tmp_badge_rect, 8.0, 8.0)
-      tmp_badge_font = QtGui.QFont(base_font)
-      tmp_badge_font.setPixelSize(10)
-      tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
       painter.setFont(tmp_badge_font)
       painter.setPen(self._color("accent_text"))
       painter.drawText(
-          tmp_badge_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "Active"
+          tmp_badge_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "Active view"
       )
-
-    tmp_first_line = message.splitlines()[0].strip() if message.strip() else ""
-    if tmp_first_line:
-      tmp_meta_text = f"#{row_index + 1} · {tmp_first_line}"
-    elif current:
-      tmp_meta_text = f"#{row_index + 1} · Active view"
-    else:
-      tmp_meta_text = f"Scene #{row_index + 1}"
-
-    tmp_meta_rect = QtCore.QRect(
-        tmp_base_area.left(),
-        tmp_title_rect.bottom() + tmp_line_gap,
-        tmp_content_width,
-        tmp_meta_height,
-    )
-    painter.setFont(tmp_meta_font)
-    painter.setPen(
-        self._color("accent_text" if current else "text_secondary")
-    )
-    painter.drawText(
-        tmp_meta_rect,
-        QtCore.Qt.AlignmentFlag.AlignVCenter
-        | QtCore.Qt.AlignmentFlag.AlignLeft,
-        tmp_meta_metrics.elidedText(
-            tmp_meta_text,
-            QtCore.Qt.TextElideMode.ElideRight,
-            tmp_meta_rect.width(),
-        ),
-    )
 
   def _paint_action_buttons(
       self,
@@ -1040,7 +1024,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_index: int,
       device_scale: float,
   ) -> None:
-    """Paints per-row Update and Delete icon buttons when hovered or selected.
+    """Paints Rename, Update, and Delete icon buttons when hovered/selected.
 
     Args:
       painter: Active Qt painter.
@@ -1048,10 +1032,26 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_index: Zero-based row index being painted.
       device_scale: Active physical pixel ratio for crisp button borders.
     """
+    tmp_rename_rect = self.rename_button_rect(row_rect)
     tmp_update_rect = self.update_button_rect(row_rect)
     tmp_delete_rect = self.delete_button_rect(row_rect)
     tmp_hovered = self._hovered_row == row_index
     tmp_stroke = _aligned_stroke_width(1.0, device_scale)
+
+    tmp_rename_hovered = tmp_hovered and self._hovered_action == "rename"
+    if tmp_rename_hovered:
+      painter.setPen(QtGui.QPen(self._color("border_strong"), tmp_stroke))
+      painter.setBrush(self._color("surface_card"))
+      painter.drawRoundedRect(
+          _aligned_stroke_rect(tmp_rename_rect, tmp_stroke, device_scale),
+          6.0,
+          6.0,
+      )
+    _icons.draw_rename(
+        painter,
+        QtCore.QRectF(tmp_rename_rect).adjusted(3.0, 3.0, -3.0, -3.0),
+        self._color("text_primary" if tmp_rename_hovered else "text_secondary"),
+    )
 
     tmp_update_hovered = tmp_hovered and self._hovered_action == "update"
     if tmp_update_hovered:
@@ -1064,7 +1064,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       )
     _icons.draw_refresh(
         painter,
-        QtCore.QRectF(tmp_update_rect).adjusted(4.0, 4.0, -4.0, -4.0),
+        QtCore.QRectF(tmp_update_rect).adjusted(3.0, 3.0, -3.0, -3.0),
         self._color("text_primary" if tmp_update_hovered else "text_secondary"),
     )
 
@@ -1073,9 +1073,9 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
       painter.setBrush(self._color("danger_subtle"))
       painter.drawRoundedRect(QtCore.QRectF(tmp_delete_rect), 6.0, 6.0)
-    _icons.draw_close(
+    _icons.draw_trash(
         painter,
-        QtCore.QRectF(tmp_delete_rect).adjusted(5.0, 5.0, -5.0, -5.0),
+        QtCore.QRectF(tmp_delete_rect).adjusted(3.0, 3.0, -3.0, -3.0),
         self._color("danger" if tmp_delete_hovered else "text_secondary"),
     )
 
@@ -1158,6 +1158,13 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_editor = QtWidgets.QLineEdit(parent)
     tmp_editor.setObjectName("scenes_inline_editor")
     tmp_editor.setFrame(False)
+    tmp_editor.setMaxLength(scenes.MAX_SCENE_NAME_LENGTH)
+    tmp_editor.setValidator(
+        QtGui.QRegularExpressionValidator(
+            QtCore.QRegularExpression(r"[\x20-\x7E]*"),
+            tmp_editor,
+        )
+    )
     return tmp_editor
 
   def updateEditorGeometry(
@@ -1279,7 +1286,7 @@ class _ScenesListView(QtWidgets.QListView):
       position: Viewport coordinate.
 
     Returns:
-      ``"delete"``, ``"update"``, or None.
+      ``"rename"``, ``"update"``, ``"delete"``, or None.
     """
     if not index.isValid():
       return None
@@ -1296,6 +1303,8 @@ class _ScenesListView(QtWidgets.QListView):
       return "delete"
     if tmp_delegate.update_button_rect(tmp_row_rectangle).contains(position):
       return "update"
+    if tmp_delegate.rename_button_rect(tmp_row_rectangle).contains(position):
+      return "rename"
     return None
 
   def _update_hover(self, row: int, action: str | None) -> None:
@@ -1459,10 +1468,18 @@ class _ScenesListView(QtWidgets.QListView):
       tmp_index = self.indexAt(tmp_position)
       tmp_action = self._action_at(tmp_index, tmp_position)
       tmp_delegate = self.itemDelegate()
-      if tmp_action in ("update", "delete") and isinstance(
+      if tmp_action in ("rename", "update", "delete") and isinstance(
           tmp_delegate, _SceneItemDelegate
       ):
         tmp_row_rectangle = self.visualRect(tmp_index)
+        if tmp_action == "rename":
+          QtWidgets.QToolTip.showText(
+              event.globalPos(),
+              "Rename scene",
+              self.viewport(),
+              tmp_delegate.rename_button_rect(tmp_row_rectangle),
+          )
+          return True
         if tmp_action == "update":
           QtWidgets.QToolTip.showText(
               event.globalPos(),
@@ -1532,6 +1549,9 @@ class _ScenesListView(QtWidgets.QListView):
           self.delete_requested.emit(tmp_name)
         elif tmp_pressed_action == "update" and tmp_release_action == "update":
           self.update_requested.emit(tmp_name)
+        elif tmp_pressed_action == "rename" and tmp_release_action == "rename":
+          self.setCurrentIndex(tmp_index)
+          self.edit(tmp_index)
         elif tmp_pressed_action is None and tmp_release_action is None:
           self.recall_requested.emit(tmp_name)
     super().mouseReleaseEvent(event)
@@ -2113,21 +2133,6 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.add_button.setIconSize(QtCore.QSize(14, 14))
     self.add_button.setToolTip("Save current view as a new scene")
     tmp_toolbar.addWidget(self.add_button)
-
-    self.update_button = QtWidgets.QPushButton("Update", self)
-    """Button storing the current screen into the selected scene."""
-    self.update_button.setObjectName("scenes_update_button")
-    self.update_button.setFixedHeight(28)
-    self.update_button.setEnabled(False)
-    self.update_button.setAttribute(
-        QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips, True
-    )
-    self.update_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-    self.update_button.setIconSize(QtCore.QSize(14, 14))
-    self.update_button.setToolTip(
-        "Select a scene to update with the current view"
-    )
-    tmp_toolbar.addWidget(self.update_button)
     tmp_toolbar.addStretch(1)
     tmp_top_layout.addLayout(tmp_toolbar)
 
@@ -2239,13 +2244,27 @@ class ScenesPanelWidget(QtWidgets.QWidget):
         owner=self,
     )
 
-  def sizeHint(self) -> QtCore.QSize:
-    """Suggests a comfortable docked width for 16:9 scene cards.
+  def minimum_panel_width(self) -> int:
+    """Computes the minimum panel width fitting 16 uppercase W characters.
 
     Returns:
-      Preferred size of ``292 x 480``.
+      Minimum dock width in logical pixels preventing title truncation.
     """
-    return QtCore.QSize(292, 480)
+    tmp_title_font = QtGui.QFont(self.font())
+    tmp_title_font.setPixelSize(13)
+    tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
+    tmp_max_width = QtGui.QFontMetrics(tmp_title_font).horizontalAdvance(
+        "W" * scenes.MAX_SCENE_NAME_LENGTH
+    )
+    return max(344, tmp_max_width + 158)
+
+  def sizeHint(self) -> QtCore.QSize:
+    """Suggests a comfortable docked width fitting max-length scene names.
+
+    Returns:
+      Preferred widget size based on ``minimum_panel_width``.
+    """
+    return QtCore.QSize(max(356, self.minimum_panel_width() + 12), 480)
 
   def attach_dock_widget(
       self,
@@ -2320,9 +2339,6 @@ class ScenesPanelWidget(QtWidgets.QWidget):
       )
       self.empty_cta_button.setIcon(
           _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
-      )
-      self.update_button.setIcon(
-          _icons.make_icon(_icons.draw_refresh, 14, tmp_palette.text_primary)
       )
       self._notice_icon_widget.set_color(tmp_palette.danger)
       self.notice_dismiss_button.setIcon(
@@ -2432,14 +2448,10 @@ class ScenesController:
     self._delegate.set_palette(self._widget._palette)
     self._widget.list_view.setItemDelegate(self._delegate)
     self._widget.add_button.clicked.connect(self.create_scene)
-    self._widget.update_button.clicked.connect(self.update_selected_scene)
     self._widget.list_view.recall_requested.connect(self.recall_scene)
     self._widget.list_view.update_requested.connect(self.update_scene)
     self._widget.list_view.delete_requested.connect(self.delete_scene)
     self._widget.list_view.reorder_requested.connect(self.reorder_scene)
-    self._widget.list_view.selectionModel().selectionChanged.connect(
-        self._update_buttons
-    )
     self._dock_panel.dock_widget.visibilityChanged.connect(
         self._on_visibility_changed
     )
@@ -2498,17 +2510,6 @@ class ScenesController:
       self._was_shown = True
     elif self._was_shown:
       self._auto_opened = True
-
-  def _update_buttons(self, *_args: object) -> None:
-    """Enables Update and syncs its tooltip when a scene row is selected."""
-    tmp_selection = self._widget.list_view.selectionModel().selectedIndexes()
-    tmp_has_selection = bool(tmp_selection)
-    self._widget.update_button.setEnabled(tmp_has_selection)
-    self._widget.update_button.setToolTip(
-        "Update selected scene with current view"
-        if tmp_has_selection
-        else "Select a scene to update with the current view"
-    )
 
   def _selected_scene_name(self) -> str | None:
     """Returns the currently selected scene name, if any.
@@ -2601,7 +2602,6 @@ class ScenesController:
     self._widget.set_scene_count(len(tmp_names))
     if tmp_reset and tmp_selected is not None:
       self._select_scene(tmp_selected)
-    self._update_buttons()
 
     if auto_open and tmp_names and not self._auto_opened:
       self._auto_opened = True
@@ -2662,12 +2662,6 @@ class ScenesController:
     self._entries_by_name.pop(name, None)
     self.sync(refresh_thumbnails=False)
     self._select_scene(name)
-
-  def update_selected_scene(self) -> None:
-    """Updates whichever scene row is currently selected."""
-    tmp_name = self._selected_scene_name()
-    if tmp_name is not None:
-      self.update_scene(tmp_name)
 
   def delete_scene(self, name: str) -> None:
     """Removes ``name`` from PyMOL without recalling it.
@@ -2763,7 +2757,7 @@ def install(window: QtWidgets.QMainWindow) -> ScenesController:
       visible=False,
   )
   tmp_dock_widget = tmp_dock_panel.dock_widget
-  tmp_dock_widget.setMinimumWidth(268)
+  tmp_dock_widget.setMinimumWidth(tmp_widget.minimum_panel_width())
   tmp_title_bar = _ScenesDockTitleBar(scenes.PANEL_TITLE, tmp_dock_widget)
   tmp_dock_widget.setTitleBarWidget(tmp_title_bar)
   tmp_widget.attach_dock_widget(tmp_dock_widget, tmp_title_bar)
