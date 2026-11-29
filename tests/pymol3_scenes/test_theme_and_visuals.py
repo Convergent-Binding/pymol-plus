@@ -1003,11 +1003,10 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
       )
   )
   tmp_slip_point = qt.QtCore.QPoint(tmp_body_point.x() + 1, tmp_body_point.y())
-  tmp_delete_left = tmp_delegate.delete_button_rect(tmp_row_rectangle).left()
   monkeypatch.setattr(
       tmp_view,
       "_action_at",
-      lambda _index, _position: "delete" if tmp_delete_left else None,
+      lambda _index, _position: "delete",
   )
   tmp_view.mouseReleaseEvent(
       qt.QtGui.QMouseEvent(
@@ -1020,6 +1019,3 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
       )
   )
   assert tmp_calls == []
-
-
-
