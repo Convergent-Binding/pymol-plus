@@ -405,10 +405,35 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """Row index currently under the pointer, or -1."""
     self._hovered_action: str | None = None
     """Hovered row action key (``update`` or ``delete``), or None."""
+    self._editing_row = -1
+    """Row index currently holding an active inline editor, or -1."""
     self._dragged_row = -1
     """Row index currently dimmed while being dragged, or -1."""
     self._scaled_cache: dict[tuple[int, int, int, int], QtGui.QPixmap] = {}
     """Bounded HiDPI scaled pixmap cache keyed by source key, size, and DPR."""
+    self._colors: dict[str, QtGui.QColor] = {}
+    """Pre-resolved ``QColor`` cache populated whenever the palette changes."""
+    self._resolve_colors()
+
+  def _resolve_colors(self) -> None:
+    """Caches parsed ``QColor`` values for every token on ``self._palette``."""
+    self._colors = {
+        tmp_field.name: _theme.parse_color(
+            getattr(self._palette, tmp_field.name)
+        )
+        for tmp_field in dataclasses.fields(self._palette)
+    }
+
+  def _color(self, token_name: str) -> QtGui.QColor:
+    """Returns a cached ``QColor`` for ``token_name``.
+
+    Args:
+      token_name: Field name on ``_theme.ThemePalette``.
+
+    Returns:
+      Pre-resolved ``QtGui.QColor`` instance.
+    """
+    return self._colors[token_name]
 
   def set_palette(self, palette: _theme.ThemePalette) -> None:
     """Updates the color palette used when painting scene cards.
@@ -417,6 +442,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       palette: Active dark or light theme palette.
     """
     self._palette = palette
+    self._resolve_colors()
 
   def set_hover_state(self, row: int, action: str | None = None) -> None:
     """Updates which row and inline action button appear hovered.
@@ -427,6 +453,14 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """
     self._hovered_row = row
     self._hovered_action = action
+
+  def set_editing_row(self, row: int) -> None:
+    """Tracks the row whose inline editor is open so action pills hide.
+
+    Args:
+      row: Zero-based editing row index, or -1 when closed.
+    """
+    self._editing_row = row
 
   def set_dragged_row(self, row: int) -> None:
     """Marks the row currently being dragged so it renders dimmed.
@@ -475,10 +509,10 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       card: Inner card bounding box.
 
     Returns:
-      Grip target rectangle.
+      Grip target rectangle positioned clear of the active accent bar.
     """
     tmp_top = card.top() + (card.height() - 16) // 2
-    return QtCore.QRect(card.left() + 3, tmp_top, 10, 16)
+    return QtCore.QRect(card.left() + 7, tmp_top, 9, 16)
 
   def thumbnail_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
     """Computes the 16:9 thumbnail bounding rectangle inside ``row_rect``.
@@ -492,7 +526,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_card = self.card_rect(row_rect)
     tmp_top = tmp_card.top() + (tmp_card.height() - THUMBNAIL_HEIGHT) // 2
     return QtCore.QRect(
-        tmp_card.left() + 14,
+        tmp_card.left() + 18,
         tmp_top,
         THUMBNAIL_WIDTH,
         THUMBNAIL_HEIGHT,
@@ -549,7 +583,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     return QtCore.QRect(
         tmp_left,
         tmp_card.top() + 8,
-        max(40, tmp_right - tmp_left),
+        max(0, tmp_right - tmp_left),
         max(28, tmp_card.height() - 16),
     )
 
@@ -589,6 +623,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     Returns:
       Crisply scaled ``QPixmap`` tagged with ``device_scale``.
     """
+    if pixmap.isNull():
+      return pixmap
     tmp_scale = max(1.0, float(device_scale))
     tmp_cache_key = (
         int(pixmap.cacheKey()),
@@ -629,24 +665,21 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       current: Whether the row represents PyMOL's active scene.
       hovered: Whether the pointer is currently over the row.
     """
-    tmp_palette = self._palette
     if current:
-      tmp_fill = _theme.parse_color(tmp_palette.accent_subtle)
-      tmp_border = _theme.parse_color(
-          tmp_palette.accent if selected else tmp_palette.accent_border
-      )
+      tmp_fill = self._color("accent_subtle")
+      tmp_border = self._color("accent" if selected else "accent_border")
       tmp_border_width = 1.6 if selected else 1.4
     elif selected:
-      tmp_fill = _theme.parse_color(tmp_palette.surface_card_hover)
-      tmp_border = _theme.parse_color(tmp_palette.focus_ring)
+      tmp_fill = self._color("surface_card_hover")
+      tmp_border = self._color("focus_ring")
       tmp_border_width = 1.5
     elif hovered:
-      tmp_fill = _theme.parse_color(tmp_palette.surface_card_hover)
-      tmp_border = _theme.parse_color(tmp_palette.border_strong)
+      tmp_fill = self._color("surface_card_hover")
+      tmp_border = self._color("border_strong")
       tmp_border_width = 1.0
     else:
-      tmp_fill = _theme.parse_color(tmp_palette.surface_card)
-      tmp_border = _theme.parse_color(tmp_palette.border_subtle)
+      tmp_fill = self._color("surface_card")
+      tmp_border = self._color("border_subtle")
       tmp_border_width = 1.0
 
     tmp_card_float = QtCore.QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5)
@@ -656,20 +689,20 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
 
     if current:
       tmp_bar = QtCore.QRectF(
-          card.left() + 4.0,
+          card.left() + 3.0,
           card.top() + 10.0,
-          3.0,
+          2.5,
           max(8.0, float(card.height() - 20)),
       )
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
-      painter.setBrush(_theme.parse_color(tmp_palette.accent))
-      painter.drawRoundedRect(tmp_bar, 1.5, 1.5)
+      painter.setBrush(self._color("accent"))
+      painter.drawRoundedRect(tmp_bar, 1.25, 1.25)
 
     if hovered or selected:
       _icons.draw_drag_grip(
           painter,
           QtCore.QRectF(self._grip_rect(card)),
-          tmp_palette.text_muted,
+          self._color("text_muted"),
       )
 
   def _paint_thumbnail(
@@ -687,7 +720,6 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       pixmap: Cached ``QPixmap`` or None.
       device_scale: Active painter device pixel ratio.
     """
-    tmp_palette = self._palette
     tmp_thumb_float = QtCore.QRectF(thumb_rect).adjusted(0.5, 0.5, -0.5, -0.5)
     tmp_clip = QtGui.QPainterPath()
     tmp_clip.addRoundedRect(
@@ -697,24 +729,26 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     painter.save()
     painter.setClipPath(tmp_clip)
     if isinstance(pixmap, QtGui.QPixmap) and not pixmap.isNull():
-      painter.fillRect(
-          thumb_rect, _theme.parse_color(tmp_palette.surface_well)
-      )
+      painter.fillRect(thumb_rect, self._color("surface_well"))
       tmp_scaled = self._scaled_thumbnail(
           pixmap, thumb_rect.size(), device_scale
       )
-      tmp_logical_size = tmp_scaled.deviceIndependentSize()
+      tmp_scaled_scale = (
+          max(1.0, float(tmp_scaled.devicePixelRatioF()))
+          if hasattr(tmp_scaled, "devicePixelRatioF")
+          else 1.0
+      )
+      tmp_logical_width = tmp_scaled.width() / tmp_scaled_scale
+      tmp_logical_height = tmp_scaled.height() / tmp_scaled_scale
       tmp_draw_left = thumb_rect.left() + round(
-          (thumb_rect.width() - tmp_logical_size.width()) / 2.0
+          (thumb_rect.width() - tmp_logical_width) / 2.0
       )
       tmp_draw_top = thumb_rect.top() + round(
-          (thumb_rect.height() - tmp_logical_size.height()) / 2.0
+          (thumb_rect.height() - tmp_logical_height) / 2.0
       )
       painter.drawPixmap(tmp_draw_left, tmp_draw_top, tmp_scaled)
     else:
-      painter.fillRect(
-          thumb_rect, _theme.parse_color(tmp_palette.surface_placeholder)
-      )
+      painter.fillRect(thumb_rect, self._color("surface_placeholder"))
       tmp_icon_side = 22.0
       tmp_icon_rect = QtCore.QRectF(
           thumb_rect.center().x() - tmp_icon_side / 2.0,
@@ -722,12 +756,10 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
           tmp_icon_side,
           tmp_icon_side,
       )
-      _icons.draw_camera(painter, tmp_icon_rect, tmp_palette.text_muted)
+      _icons.draw_camera(painter, tmp_icon_rect, self._color("text_muted"))
     painter.restore()
 
-    painter.setPen(
-        QtGui.QPen(_theme.parse_color(tmp_palette.border_thumbnail), 1.0)
-    )
+    painter.setPen(QtGui.QPen(self._color("border_thumbnail"), 1.0))
     painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(
         tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
@@ -756,15 +788,18 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       current: Whether this scene is currently active in PyMOL.
       show_actions: Whether trailing action buttons occupy the right edge.
     """
-    tmp_palette = self._palette
     tmp_card = self.card_rect(row_rect)
     tmp_base_area = self.text_rect(row_rect)
     tmp_right_limit = (
-        tmp_base_area.right()
+        tmp_base_area.left() + tmp_base_area.width() - 1
+        if show_actions and tmp_base_area.width() > 0
+        else tmp_base_area.left() - 1
         if show_actions
         else tmp_card.right() - 10
     )
-    tmp_content_width = max(40, tmp_right_limit - tmp_base_area.left())
+    tmp_content_width = max(0, tmp_right_limit - tmp_base_area.left() + 1)
+    if tmp_content_width <= 4:
+      return
 
     tmp_title_font = QtGui.QFont(base_font)
     tmp_title_font.setPixelSize(13)
@@ -785,7 +820,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         tmp_base_area.left(), tmp_base_area.top() + 3, tmp_title_width, 20
     )
     painter.setFont(tmp_title_font)
-    painter.setPen(_theme.parse_color(tmp_palette.text_primary))
+    painter.setPen(self._color("text_primary"))
     tmp_elided_name = tmp_title_metrics.elidedText(
         name, QtCore.Qt.TextElideMode.ElideRight, tmp_title_rect.width()
     )
@@ -804,13 +839,13 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
           16.0,
       )
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
-      painter.setBrush(_theme.parse_color(tmp_palette.accent_subtle))
+      painter.setBrush(self._color("accent_subtle"))
       painter.drawRoundedRect(tmp_badge_rect, 8.0, 8.0)
       tmp_badge_font = QtGui.QFont(base_font)
       tmp_badge_font.setPixelSize(10)
       tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
       painter.setFont(tmp_badge_font)
-      painter.setPen(_theme.parse_color(tmp_palette.accent))
+      painter.setPen(self._color("accent"))
       painter.drawText(
           tmp_badge_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "Active"
       )
@@ -835,9 +870,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     )
     painter.setFont(tmp_meta_font)
     painter.setPen(
-        _theme.parse_color(
-            tmp_palette.accent if current else tmp_palette.text_secondary
-        )
+        self._color("accent" if current else "text_secondary")
     )
     painter.drawText(
         tmp_meta_rect,
@@ -863,37 +896,30 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_rect: Outer row slot rectangle.
       row_index: Zero-based row index being painted.
     """
-    tmp_palette = self._palette
     tmp_update_rect = self.update_button_rect(row_rect)
     tmp_delete_rect = self.delete_button_rect(row_rect)
     tmp_hovered = self._hovered_row == row_index
 
     tmp_update_hovered = tmp_hovered and self._hovered_action == "update"
     if tmp_update_hovered:
-      painter.setPen(
-          QtGui.QPen(_theme.parse_color(tmp_palette.border_strong), 1.0)
-      )
-      painter.setBrush(_theme.parse_color(tmp_palette.surface_card))
+      painter.setPen(QtGui.QPen(self._color("border_strong"), 1.0))
+      painter.setBrush(self._color("surface_card"))
       painter.drawRoundedRect(QtCore.QRectF(tmp_update_rect), 6.0, 6.0)
     _icons.draw_refresh(
         painter,
         QtCore.QRectF(tmp_update_rect).adjusted(4.0, 4.0, -4.0, -4.0),
-        tmp_palette.text_primary
-        if tmp_update_hovered
-        else tmp_palette.text_secondary,
+        self._color("text_primary" if tmp_update_hovered else "text_secondary"),
     )
 
     tmp_delete_hovered = tmp_hovered and self._hovered_action == "delete"
     if tmp_delete_hovered:
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
-      painter.setBrush(_theme.parse_color(tmp_palette.danger_subtle))
+      painter.setBrush(self._color("danger_subtle"))
       painter.drawRoundedRect(QtCore.QRectF(tmp_delete_rect), 6.0, 6.0)
     _icons.draw_close(
         painter,
         QtCore.QRectF(tmp_delete_rect).adjusted(5.0, 5.0, -5.0, -5.0),
-        tmp_palette.danger
-        if tmp_delete_hovered
-        else tmp_palette.text_secondary,
+        self._color("danger" if tmp_delete_hovered else "text_secondary"),
     )
 
   def paint(
@@ -920,7 +946,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     )
     tmp_current = bool(index.data(IS_CURRENT_ROLE))
     tmp_hovered = self._hovered_row == tmp_row_index
-    tmp_show_actions = tmp_hovered or tmp_selected
+    tmp_editing = tmp_row_index == self._editing_row
+    tmp_show_actions = (tmp_hovered or tmp_selected) and not tmp_editing
 
     tmp_card = self.card_rect(option.rect)
     self._paint_card_surface(
@@ -1099,6 +1126,11 @@ class _ScenesListView(QtWidgets.QListView):
     tmp_delegate = self.itemDelegate()
     if not isinstance(tmp_delegate, _SceneItemDelegate):
       return None
+    if (
+        self.state() == QtWidgets.QAbstractItemView.State.EditingState
+        and index.row() == tmp_delegate._editing_row
+    ):
+      return None
     tmp_row_rectangle = self.visualRect(index)
     if tmp_delegate.delete_button_rect(tmp_row_rectangle).contains(position):
       return "delete"
@@ -1174,12 +1206,62 @@ class _ScenesListView(QtWidgets.QListView):
         and tmp_model.rowCount() > 0
     )
 
+  def edit(
+      self,
+      index: QtCore.QModelIndex,
+      trigger: QtWidgets.QAbstractItemView.EditTrigger = (
+          QtWidgets.QAbstractItemView.EditTrigger.AllEditTriggers
+      ),
+      event: QtCore.QEvent | None = None,
+  ) -> bool:
+    """Suppresses card action pills whenever an inline rename editor opens.
+
+    Args:
+      index: Target scene index.
+      trigger: Qt edit trigger initiating the edit.
+      event: Optional triggering Qt event.
+
+    Returns:
+      True when Qt started editing ``index``.
+    """
+    tmp_started = super().edit(index, trigger, event)
+    if tmp_started:
+      tmp_delegate = self.itemDelegate()
+      if isinstance(tmp_delegate, _SceneItemDelegate):
+        tmp_delegate.set_editing_row(index.row())
+      self._hovered_action = None
+      self.viewport().update(self.visualRect(index))
+    return tmp_started
+
+  def closeEditor(
+      self,
+      editor: QtWidgets.QWidget,
+      hint: QtWidgets.QAbstractItemDelegate.EndEditHint,
+  ) -> None:
+    """Restores normal row action pill state when the inline editor closes.
+
+    Args:
+      editor: Active editor widget being closed.
+      hint: Qt end-of-edit hint.
+    """
+    tmp_delegate = self.itemDelegate()
+    if isinstance(tmp_delegate, _SceneItemDelegate):
+      tmp_delegate.set_editing_row(-1)
+    super().closeEditor(editor, hint)
+    self.viewport().update()
+
   def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
-    """Tracks hovered card and action pills cleanly without distrupting edits.
+    """Tracks hovered card and action pills cleanly without disrupting edits.
 
     Args:
       event: Qt mouse move event.
     """
+    if (
+        self._pressed_action is not None
+        and (event.buttons() & QtCore.Qt.MouseButton.LeftButton)
+    ):
+      event.accept()
+      return
     if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
       tmp_position = event.position().toPoint()
       tmp_index = self.indexAt(tmp_position)
@@ -1197,7 +1279,8 @@ class _ScenesListView(QtWidgets.QListView):
     Args:
       event: Qt leave event.
     """
-    self._update_hover(-1, None)
+    if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
+      self._update_hover(-1, None)
     super().leaveEvent(event)
 
   def viewportEvent(self, event: QtCore.QEvent) -> bool:
@@ -1277,7 +1360,7 @@ class _ScenesListView(QtWidgets.QListView):
           self.delete_requested.emit(tmp_name)
         elif tmp_pressed_action == "update" and tmp_release_action == "update":
           self.update_requested.emit(tmp_name)
-        elif tmp_pressed_action is None:
+        elif tmp_pressed_action is None and tmp_release_action is None:
           self.recall_requested.emit(tmp_name)
     super().mouseReleaseEvent(event)
 
@@ -1399,6 +1482,11 @@ class _ScenesListView(QtWidgets.QListView):
     Args:
       supported_actions: Drag actions allowed by Qt.
     """
+    if self._pressed_action is not None:
+      self._press_position = None
+      self._pressed_index = QtCore.QModelIndex()
+      self._pressed_action = None
+      return
     tmp_indexes = self.selectedIndexes()
     tmp_model = self.model()
     if not tmp_indexes or tmp_model is None:
@@ -1443,6 +1531,9 @@ class _ScenesListView(QtWidgets.QListView):
     finally:
       if isinstance(tmp_delegate, _SceneItemDelegate):
         tmp_delegate.set_dragged_row(-1)
+      self._press_position = None
+      self._pressed_index = QtCore.QModelIndex()
+      self._pressed_action = None
       self._drop_slot = None
       self.viewport().update()
 
@@ -1861,7 +1952,8 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.apply_theme()
     tmp_self_ref = weakref.ref(self)
     _theme.connect_scheme_changed(
-        lambda scheme: _apply_theme_if_alive(tmp_self_ref, scheme)
+        lambda scheme: _apply_theme_if_alive(tmp_self_ref, scheme),
+        owner=self,
     )
 
   def sizeHint(self) -> QtCore.QSize:
@@ -1908,6 +2000,8 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self._palette = tmp_palette
     tmp_stylesheet = _theme.build_scenes_panel_stylesheet(tmp_palette)
     if self._dock_widget is not None:
+      if self.styleSheet():
+        self.setStyleSheet("")
       self._dock_widget.setStyleSheet(tmp_stylesheet)
     else:
       self.setStyleSheet(tmp_stylesheet)
@@ -2003,6 +2097,7 @@ class ScenesController:
 
     self._widget.list_view.setModel(self._model)
     self._model.set_rename_handler(self.rename_scene)
+    self._delegate.set_palette(self._widget._palette)
     self._widget.list_view.setItemDelegate(self._delegate)
     self._widget.add_button.clicked.connect(self.create_scene)
     self._widget.update_button.clicked.connect(self.update_selected_scene)
@@ -2330,7 +2425,7 @@ def install(window: QtWidgets.QMainWindow) -> ScenesController:
       visible=False,
   )
   tmp_dock_widget = tmp_dock_panel.dock_widget
-  tmp_dock_widget.setMinimumWidth(236)
+  tmp_dock_widget.setMinimumWidth(256)
   tmp_title_bar = _ScenesDockTitleBar(scenes.PANEL_TITLE, tmp_dock_widget)
   tmp_dock_widget.setTitleBarWidget(tmp_title_bar)
   tmp_widget.attach_dock_widget(tmp_dock_widget, tmp_title_bar)

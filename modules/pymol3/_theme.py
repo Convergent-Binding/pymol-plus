@@ -220,12 +220,14 @@ def detect_color_scheme(application: object | None = None) -> str:
 def connect_scheme_changed(
     callback: Callable[[str], None],
     application: object | None = None,
+    owner: object | None = None,
 ) -> bool:
   """Subscribes ``callback`` to live OS color scheme changes when supported.
 
   Args:
     callback: Callable receiving the new ``DARK`` or ``LIGHT`` scheme string.
     application: Optional Qt application object; defaults to active instance.
+    owner: Optional QObject whose ``destroyed`` signal disconnects the hook.
 
   Returns:
     True when connected to ``styleHints().colorSchemeChanged``, else False.
@@ -235,6 +237,8 @@ def connect_scheme_changed(
   if tmp_application is None:
     tmp_application = tmp_qt.QtWidgets.QApplication.instance()
   if tmp_application is None:
+    tmp_application = tmp_qt.QtGui.QGuiApplication.instance()
+  if tmp_application is None:
     return False
   tmp_hints_getter = getattr(tmp_application, "styleHints", None)
   if tmp_hints_getter is None:
@@ -243,9 +247,30 @@ def connect_scheme_changed(
   tmp_signal = getattr(tmp_hints, "colorSchemeChanged", None)
   if tmp_signal is None:
     return False
-  tmp_signal.connect(
-      lambda _qt_scheme=None: callback(detect_color_scheme(tmp_application))
-  )
+
+  def _on_scheme_changed(_qt_scheme=None) -> None:
+    """Forwards OS scheme updates as ``DARK`` or ``LIGHT`` strings.
+
+    Args:
+      _qt_scheme: Unused Qt enum payload passed by the signal.
+    """
+    callback(detect_color_scheme(tmp_application))
+
+  tmp_signal.connect(_on_scheme_changed)
+  tmp_destroyed = getattr(owner, "destroyed", None)
+  if tmp_destroyed is not None and hasattr(tmp_signal, "disconnect"):
+    def _disconnect(_deleted=None) -> None:
+      """Disconnects the scheme listener when ``owner`` is destroyed.
+
+      Args:
+        _deleted: Destroyed QObject reference (unused).
+      """
+      try:
+        tmp_signal.disconnect(_on_scheme_changed)
+      except (RuntimeError, TypeError):
+        pass
+
+    tmp_destroyed.connect(_disconnect)
   return True
 
 
@@ -428,17 +453,20 @@ def build_context_menu_stylesheet(palette: ThemePalette) -> str:
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.border_strong};\n"
       f"  border-radius: 8px;\n"
+      f"  margin: 0px;\n"
       f"  padding: 4px;\n"
       f"}}\n"
       f"#scenes_context_menu::item {{\n"
       f"  background-color: transparent;\n"
       f"  color: {palette.text_primary};\n"
+      f"  border: none;\n"
       f"  padding: 6px 20px 6px 10px;\n"
       f"  border-radius: 5px;\n"
       f"}}\n"
       f"#scenes_context_menu::item:selected {{\n"
       f"  background-color: {palette.accent_subtle};\n"
       f"  color: {palette.text_primary};\n"
+      f"  border: none;\n"
       f"}}\n"
       f"#scenes_context_menu::separator {{\n"
       f"  height: 1px;\n"

@@ -176,6 +176,17 @@ def test_detect_color_scheme_maps_qt_scheme_and_falls_back_to_light():
   )
   assert _theme.detect_color_scheme(_FakeApplication(None)) == _theme.LIGHT
 
+  tmp_hints = _FakeHints(tmp_light_member)
+  tmp_application = _FakeApplication(tmp_hints)
+  tmp_observed_schemes = []
+  assert _theme.connect_scheme_changed(
+      tmp_observed_schemes.append, application=tmp_application
+  )
+  assert len(tmp_hints.colorSchemeChanged.callbacks) == 1
+  tmp_hints._scheme = tmp_dark_member
+  tmp_hints.colorSchemeChanged.callbacks[0](tmp_dark_member)
+  assert tmp_observed_schemes == [_theme.DARK]
+
 
 def test_scoped_stylesheets_never_use_unscoped_global_selectors():
   """Generated QSS strictly scopes every rule to Scenes panel ids."""
@@ -397,6 +408,7 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
   for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
     tmp_delegate.set_palette(tmp_palette)
     tmp_active_image = _render_row(0, scale=2.0)
+    tmp_fractional_image = _render_row(0, scale=1.5)
     tmp_resting_image = _render_row(1, scale=2.0)
     tmp_selected_image = _render_row(1, selected=True)
     tmp_active_selected_image = _render_row(0, selected=True)
@@ -409,11 +421,28 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
     tmp_dragged_image = _render_row(0, dragged=True)
 
     assert _count_opaque_pixels(tmp_active_image) > 0
+    assert _count_opaque_pixels(tmp_fractional_image) > 0
     assert tmp_active_image != tmp_resting_image
     assert tmp_selected_image != tmp_resting_image
     assert tmp_active_selected_image != tmp_selected_image
     assert tmp_hover_update_image != tmp_hover_delete_image
     assert tmp_dragged_image != tmp_active_image
+
+  tmp_delegate._scaled_cache.clear()
+  for tmp_width in range(
+      1, _scenes_panel.MAX_SCALED_CACHE_ENTRIES + 5
+  ):
+    tmp_delegate._scaled_thumbnail(
+        tmp_pixmap, qt.QtCore.QSize(tmp_width, 54), 1.5
+    )
+  assert (
+      len(tmp_delegate._scaled_cache)
+      <= _scenes_panel.MAX_SCALED_CACHE_ENTRIES
+  )
+  tmp_null_pixmap = qt.QtGui.QPixmap()
+  assert tmp_delegate._scaled_thumbnail(
+      tmp_null_pixmap, qt.QtCore.QSize(96, 54), 1.0
+  ).isNull()
 
 
 def test_inline_editor_geometry_is_compact_and_styled(scene_window):
@@ -767,15 +796,230 @@ def test_panel_applies_dark_and_light_themes_live(scene_window):
   scenes.ready(scene_window)
   tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
   tmp_widget = tmp_dock.widget()
+  tmp_dock.show()
+  tmp_dock.resize(260, 420)
+  qt.QtWidgets.QApplication.processEvents()
 
+  assert tmp_widget.styleSheet() == ""
   tmp_widget.apply_theme(_theme.DARK)
+  qt.QtWidgets.QApplication.processEvents()
   assert _theme.DARK_PALETTE.surface_panel in tmp_dock.styleSheet()
+  assert tmp_widget.styleSheet() == ""
   assert not tmp_widget.add_button.icon().isNull()
+  tmp_dark_pixel = tmp_widget.grab().toImage().pixelColor(12, 180)
+  assert tmp_dark_pixel == qt.QtGui.QColor(_theme.DARK_PALETTE.surface_panel)
 
   tmp_widget.apply_theme(_theme.LIGHT)
+  qt.QtWidgets.QApplication.processEvents()
   assert _theme.LIGHT_PALETTE.surface_panel in tmp_dock.styleSheet()
+  assert tmp_widget.styleSheet() == ""
   assert not tmp_widget.update_button.icon().isNull()
+  tmp_light_pixel = tmp_widget.grab().toImage().pixelColor(12, 180)
+  assert tmp_light_pixel == qt.QtGui.QColor(_theme.LIGHT_PALETTE.surface_panel)
 
+
+def test_context_menu_overrides_base_css_and_preserves_window_menus(
+    scene_window,
+):
+  """base.css on the window leaves Scenes dark menu dark and window bar intact.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import _theme
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  tmp_css_path = pymol.cmd.exp_path("$PYMOL_DATA/pymol/base.css")
+  with open(tmp_css_path, "r", encoding="utf-8") as tmp_file:
+    tmp_base_css = tmp_file.read()
+  scene_window.setStyleSheet(tmp_base_css)
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_widget.apply_theme(_theme.DARK)
+
+  tmp_menu = tmp_widget.list_view.build_context_menu(
+      tmp_widget.list_view.model().index(0, 0)
+  )
+  try:
+    assert "margin: 0px" in tmp_menu.styleSheet()
+    assert scene_window.styleSheet() == tmp_base_css
+    tmp_menu_image = tmp_menu.grab().toImage()
+    assert (
+        tmp_menu_image.pixelColor(12, 12)
+        == qt.QtGui.QColor(_theme.DARK_PALETTE.surface_menu)
+    )
+  finally:
+    tmp_menu.deleteLater()
+
+
+def test_editing_hides_row_action_buttons_and_blocks_hover_disruption(
+    scene_window,
+):
+  """While editing a row name, hover moves do not reveal or trigger actions.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_delegate = tmp_view.itemDelegate()
+  tmp_view.resize(260, 240)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_index = tmp_view.model().index(0, 0)
+  tmp_view.setCurrentIndex(tmp_index)
+  tmp_f2 = qt.QtGui.QKeyEvent(
+      qt.QtCore.QEvent.Type.KeyPress,
+      int(qt.QtCore.Qt.Key.Key_F2),
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  qt.QtWidgets.QApplication.sendEvent(tmp_view, tmp_f2)
+  assert tmp_view.state() == qt.QtWidgets.QAbstractItemView.State.EditingState
+  assert tmp_delegate._editing_row == 0
+
+  tmp_editor = tmp_view.findChild(qt.QtWidgets.QLineEdit)
+  assert tmp_editor is not None
+  tmp_editor.setText("Still editing")
+
+  tmp_delete_rectangle = tmp_delegate.delete_button_rect(
+      tmp_view.visualRect(tmp_index)
+  )
+  tmp_delete_bottom = qt.QtCore.QPoint(
+      tmp_delete_rectangle.center().x(), tmp_delete_rectangle.bottom()
+  )
+  tmp_move = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseMove,
+      qt.QtCore.QPointF(tmp_delete_bottom),
+      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_bottom)),
+      qt.QtCore.Qt.MouseButton.NoButton,
+      qt.QtCore.Qt.MouseButton.NoButton,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  tmp_view.mouseMoveEvent(tmp_move)
+  assert tmp_view._action_at(tmp_index, tmp_delete_bottom) is None
+  assert tmp_editor.text() == "Still editing"
+
+  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_press = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonPress,
+      qt.QtCore.QPointF(tmp_delete_bottom),
+      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_bottom)),
+      tmp_button,
+      tmp_button,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  tmp_release = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonRelease,
+      qt.QtCore.QPointF(tmp_delete_bottom),
+      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_bottom)),
+      tmp_button,
+      qt.QtCore.Qt.MouseButton.NoButton,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  tmp_view.mousePressEvent(tmp_press)
+  tmp_view.mouseReleaseEvent(tmp_release)
+  assert pymol.cmd.get_scene_list() == ["001"]
+
+
+def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
+    scene_window, monkeypatch
+):
+  """Dragging from action buttons or slipping onto actions prevents misfires.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Guards and spies on PyMOL commands.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_delegate = tmp_view.itemDelegate()
+  tmp_view.resize(260, 240)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_calls = []
+  tmp_real_scene = pymol.cmd.scene
+  monkeypatch.setattr(
+      pymol.cmd,
+      "scene",
+      lambda *args, **kwargs: (
+          tmp_calls.append(args),
+          tmp_real_scene(*args, **kwargs),
+      )[1],
+  )
+
+  tmp_index = tmp_view.model().index(0, 0)
+  tmp_row_rectangle = tmp_view.visualRect(tmp_index)
+  tmp_body_point = tmp_row_rectangle.center()
+  tmp_delete_point = tmp_delegate.delete_button_rect(tmp_row_rectangle).center()
+  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
+
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_delete_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_point)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  assert tmp_view._pressed_action == "delete"
+  tmp_drag_calls = []
+  monkeypatch.setattr(
+      qt.QtGui.QDrag, "exec", lambda *_args: tmp_drag_calls.append(True) or 0
+  )
+  tmp_view.startDrag(qt.QtCore.Qt.DropAction.MoveAction)
+  assert tmp_drag_calls == []
+  assert tmp_view._press_position is None
+
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_body_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  tmp_slip_point = qt.QtCore.QPoint(tmp_body_point.x() + 1, tmp_body_point.y())
+  tmp_delete_left = tmp_delegate.delete_button_rect(tmp_row_rectangle).left()
+  monkeypatch.setattr(
+      tmp_view,
+      "_action_at",
+      lambda _index, _position: "delete" if tmp_delete_left else None,
+  )
+  tmp_view.mouseReleaseEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonRelease,
+          qt.QtCore.QPointF(tmp_slip_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_slip_point)),
+          tmp_button,
+          qt.QtCore.Qt.MouseButton.NoButton,
+          tmp_modifiers,
+      )
+  )
+  assert tmp_calls == []
 
 
 
