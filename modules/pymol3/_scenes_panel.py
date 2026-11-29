@@ -995,13 +995,13 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
 
 
 class _ScenesListView(QtWidgets.QListView):
-  """List view enforcing recall, selection, context menu, and delete rules."""
+  """List view enforcing recall, selection, hover actions, and themed menu."""
 
   recall_requested = QtCore.Signal(str)
   """Signal emitted with a scene name when clicked or activated via Enter."""
 
   update_requested = QtCore.Signal(str)
-  """Signal emitted with a scene name from the context menu's Update."""
+  """Signal emitted with a scene name from the row button or menu Update."""
 
   delete_requested = QtCore.Signal(str)
   """Signal emitted with a scene name from the row button, Delete, or menu."""
@@ -1010,12 +1010,13 @@ class _ScenesListView(QtWidgets.QListView):
   """Signal emitted with ``(source_row, destination_row)`` on row drop."""
 
   def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-    """Configures scrolling, single selection, and custom edit triggers.
+    """Configures scrolling, hover tracking, drag-drop, and edit triggers.
 
     Args:
       parent: Optional parent widget.
     """
     super().__init__(parent)
+    self.setFrameShape(QtWidgets.QFrame.Shape.NoFrame)
     self.setEditTriggers(
         QtWidgets.QAbstractItemView.EditTrigger.NoEditTriggers
     )
@@ -1032,42 +1033,199 @@ class _ScenesListView(QtWidgets.QListView):
         QtCore.Qt.ScrollBarPolicy.ScrollBarAlwaysOff
     )
     self.setUniformItemSizes(True)
+    self.setMouseTracking(True)
+    self.viewport().setMouseTracking(True)
+    self.setViewportMargins(0, 4, 0, 4)
     self.setDragEnabled(True)
     self.setAcceptDrops(True)
-    self.setDropIndicatorShown(True)
+    self.setDropIndicatorShown(False)
     self.setDragDropMode(
         QtWidgets.QAbstractItemView.DragDropMode.InternalMove
     )
     self.setDefaultDropAction(QtCore.Qt.DropAction.MoveAction)
+    self._palette = _theme.palette_for(_theme.detect_color_scheme())
+    """Active semantic color palette for view surfaces and context menu."""
+    self._hovered_row = -1
+    """Zero-based index of the currently hovered card, or -1."""
+    self._hovered_action: str | None = None
+    """Hovered inline card action (``update`` or ``delete``), or None."""
     self._press_position: QtCore.QPoint | None = None
     """Viewport position of the active left mouse press, if any."""
     self._pressed_index = QtCore.QModelIndex()
     """Model index hit on the active left mouse press."""
-    self._pressed_delete = False
-    """Whether the active left mouse press landed on the row delete rect."""
+    self._pressed_action: str | None = None
+    """Action button hit on press (``delete``, ``update``), or None."""
+    self._drop_slot: int | None = None
+    """Insertion gap index painted during row drag, or None when idle."""
+    self._sync_viewport_palette()
 
-  def _is_delete_hit(
+  def _sync_viewport_palette(self) -> None:
+    """Applies panel background roles directly to view and viewport palettes."""
+    tmp_background = _theme.parse_color(self._palette.surface_panel)
+    for tmp_widget in (self, self.viewport()):
+      tmp_qt_palette = tmp_widget.palette()
+      tmp_qt_palette.setColor(QtGui.QPalette.ColorRole.Base, tmp_background)
+      tmp_qt_palette.setColor(QtGui.QPalette.ColorRole.Window, tmp_background)
+      tmp_widget.setPalette(tmp_qt_palette)
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Applies ``palette`` to the view, viewport, and card delegate.
+
+    Args:
+      palette: Active dark or light theme palette.
+    """
+    self._palette = palette
+    tmp_delegate = self.itemDelegate()
+    if isinstance(tmp_delegate, _SceneItemDelegate):
+      tmp_delegate.set_palette(palette)
+    self._sync_viewport_palette()
+    self.viewport().update()
+
+  def _action_at(
       self, index: QtCore.QModelIndex, position: QtCore.QPoint
-  ) -> bool:
-    """Returns True when ``position`` lies inside ``index``'s delete button.
+  ) -> str | None:
+    """Returns which inline card action button contains ``position``, if any.
 
     Args:
       index: Row index under the pointer.
       position: Viewport coordinate.
 
     Returns:
-      True when inside the delete target rectangle.
+      ``"delete"``, ``"update"``, or None.
     """
     if not index.isValid():
-      return False
+      return None
     tmp_delegate = self.itemDelegate()
     if not isinstance(tmp_delegate, _SceneItemDelegate):
-      return False
-    tmp_rectangle = tmp_delegate.delete_button_rect(self.visualRect(index))
-    return tmp_rectangle.contains(position)
+      return None
+    tmp_row_rectangle = self.visualRect(index)
+    if tmp_delegate.delete_button_rect(tmp_row_rectangle).contains(position):
+      return "delete"
+    if tmp_delegate.update_button_rect(tmp_row_rectangle).contains(position):
+      return "update"
+    return None
+
+  def _update_hover(self, row: int, action: str | None) -> None:
+    """Updates delegate hover state and repaints only affected rows.
+
+    Args:
+      row: Zero-based row under pointer, or -1.
+      action: Hovered inline action identifier, or None.
+    """
+    if row == self._hovered_row and action == self._hovered_action:
+      return
+    tmp_previous_row = self._hovered_row
+    self._hovered_row = row
+    self._hovered_action = action
+    tmp_delegate = self.itemDelegate()
+    if isinstance(tmp_delegate, _SceneItemDelegate):
+      tmp_delegate.set_hover_state(row, action)
+    tmp_model = self.model()
+    if tmp_model is not None:
+      for tmp_dirty_row in {tmp_previous_row, row}:
+        if 0 <= tmp_dirty_row < tmp_model.rowCount():
+          self.viewport().update(
+              self.visualRect(tmp_model.index(tmp_dirty_row, 0))
+          )
+    self.viewport().setCursor(
+        QtCore.Qt.CursorShape.PointingHandCursor
+        if row >= 0
+        else QtCore.Qt.CursorShape.ArrowCursor
+    )
+
+  def _drop_slot_for_position(self, position: QtCore.QPoint) -> int:
+    """Computes the vertical insertion slot index for a drag position.
+
+    Args:
+      position: Viewport coordinate of the cursor.
+
+    Returns:
+      Zero-based insertion slot in ``[0, rowCount]``.
+    """
+    tmp_model = self.model()
+    if tmp_model is None or tmp_model.rowCount() == 0:
+      return 0
+    tmp_target_index = self.indexAt(position)
+    if not tmp_target_index.isValid():
+      return tmp_model.rowCount()
+    if position.y() > self.visualRect(tmp_target_index).center().y():
+      return tmp_target_index.row() + 1
+    return tmp_target_index.row()
+
+  def _is_internal_drag(
+      self, source: object, mime: QtCore.QMimeData | None
+  ) -> bool:
+    """Returns True when a drag carries an internal scene row payload.
+
+    Args:
+      source: Qt drag source widget or None.
+      mime: Drop or drag-move MIME payload.
+
+    Returns:
+      True when valid internal scene row drag data is present.
+    """
+    tmp_model = self.model()
+    return (
+        source in (self, None)
+        and mime is not None
+        and mime.hasFormat(SCENE_ROW_MIME)
+        and tmp_model is not None
+        and tmp_model.rowCount() > 0
+    )
+
+  def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
+    """Tracks hovered card and action pills cleanly without distrupting edits.
+
+    Args:
+      event: Qt mouse move event.
+    """
+    if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
+      tmp_position = event.position().toPoint()
+      tmp_index = self.indexAt(tmp_position)
+      if tmp_index.isValid():
+        self._update_hover(
+            tmp_index.row(), self._action_at(tmp_index, tmp_position)
+        )
+      else:
+        self._update_hover(-1, None)
+    super().mouseMoveEvent(event)
+
+  def leaveEvent(self, event: QtCore.QEvent) -> None:
+    """Clears hover highlight and pointer cursor when leaving the view.
+
+    Args:
+      event: Qt leave event.
+    """
+    self._update_hover(-1, None)
+    super().leaveEvent(event)
+
+  def viewportEvent(self, event: QtCore.QEvent) -> bool:
+    """Shows contextual tooltips for per-row Update and Delete buttons.
+
+    Args:
+      event: Qt viewport event.
+
+    Returns:
+      True when handled locally, else base class decision.
+    """
+    if event.type() == QtCore.QEvent.Type.ToolTip and isinstance(
+        event, QtGui.QHelpEvent
+    ):
+      tmp_position = event.pos()
+      tmp_index = self.indexAt(tmp_position)
+      tmp_action = self._action_at(tmp_index, tmp_position)
+      if tmp_action == "update":
+        QtWidgets.QToolTip.showText(
+            event.globalPos(), "Update scene with current view", self
+        )
+        return True
+      if tmp_action == "delete":
+        QtWidgets.QToolTip.showText(event.globalPos(), "Delete scene", self)
+        return True
+    return super().viewportEvent(event)
 
   def mousePressEvent(self, event: QtGui.QMouseEvent) -> None:
-    """Selects on press without recalling; tracks click vs. drag/delete.
+    """Selects on press without recalling; tracks click vs. drag/action hit.
 
     Args:
       event: Qt mouse press event.
@@ -1082,21 +1240,21 @@ class _ScenesListView(QtWidgets.QListView):
     if event.button() == QtCore.Qt.MouseButton.LeftButton:
       self._press_position = tmp_position
       self._pressed_index = tmp_index
-      self._pressed_delete = self._is_delete_hit(tmp_index, tmp_position)
+      self._pressed_action = self._action_at(tmp_index, tmp_position)
     super().mousePressEvent(event)
 
   def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
-    """Triggers recall or delete on a plain left-click release.
+    """Triggers recall, inline update, or delete on plain left-click release.
 
     Args:
       event: Qt mouse release event.
     """
     tmp_press_position = self._press_position
     tmp_pressed_index = self._pressed_index
-    tmp_pressed_delete = self._pressed_delete
+    tmp_pressed_action = self._pressed_action
     self._press_position = None
     self._pressed_index = QtCore.QModelIndex()
-    self._pressed_delete = False
+    self._pressed_action = None
 
     if (
         event.button() == QtCore.Qt.MouseButton.LeftButton
@@ -1113,14 +1271,17 @@ class _ScenesListView(QtWidgets.QListView):
           and tmp_index == tmp_pressed_index
       ):
         tmp_name = str(tmp_index.data() or "")
-        if tmp_pressed_delete and self._is_delete_hit(tmp_index, tmp_position):
+        tmp_release_action = self._action_at(tmp_index, tmp_position)
+        if tmp_pressed_action == "delete" and tmp_release_action == "delete":
           self.delete_requested.emit(tmp_name)
-        elif not tmp_pressed_delete:
+        elif tmp_pressed_action == "update" and tmp_release_action == "update":
+          self.update_requested.emit(tmp_name)
+        elif tmp_pressed_action is None:
           self.recall_requested.emit(tmp_name)
     super().mouseReleaseEvent(event)
 
   def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
-    """Starts inline rename on double-click outside the delete button.
+    """Starts inline rename on double-click outside row action buttons.
 
     Args:
       event: Qt mouse double-click event.
@@ -1128,8 +1289,9 @@ class _ScenesListView(QtWidgets.QListView):
     if event.button() == QtCore.Qt.MouseButton.LeftButton:
       tmp_position = event.position().toPoint()
       tmp_index = self.indexAt(tmp_position)
-      if tmp_index.isValid() and not self._is_delete_hit(
-          tmp_index, tmp_position
+      if (
+          tmp_index.isValid()
+          and self._action_at(tmp_index, tmp_position) is None
       ):
         self.edit(tmp_index)
         event.accept()
@@ -1167,7 +1329,7 @@ class _ScenesListView(QtWidgets.QListView):
   def build_context_menu(
       self, index: QtCore.QModelIndex
   ) -> QtWidgets.QMenu:
-    """Builds the context menu for the given scene row.
+    """Builds the themed context menu with icons for the given scene row.
 
     Args:
       index: Model index for the targeted row.
@@ -1177,24 +1339,39 @@ class _ScenesListView(QtWidgets.QListView):
     """
     tmp_name = str(index.data() or "")
     tmp_menu = QtWidgets.QMenu(self)
-    tmp_recall = tmp_menu.addAction("Recall")
+    tmp_menu.setObjectName("scenes_context_menu")
+    tmp_menu.setStyleSheet(_theme.build_context_menu_stylesheet(self._palette))
+
+    tmp_recall = tmp_menu.addAction(
+        _icons.make_icon(_icons.draw_play, 14, self._palette.text_primary),
+        "Recall",
+    )
     tmp_recall.triggered.connect(
         lambda _checked=False, scene_name=tmp_name: self.recall_requested.emit(
             scene_name
         )
     )
-    tmp_update = tmp_menu.addAction("Update")
+    tmp_update = tmp_menu.addAction(
+        _icons.make_icon(_icons.draw_refresh, 14, self._palette.text_primary),
+        "Update",
+    )
     tmp_update.triggered.connect(
         lambda _checked=False, scene_name=tmp_name: self.update_requested.emit(
             scene_name
         )
     )
-    tmp_rename = tmp_menu.addAction("Rename")
+    tmp_rename = tmp_menu.addAction(
+        _icons.make_icon(_icons.draw_rename, 14, self._palette.text_primary),
+        "Rename",
+    )
     tmp_rename.triggered.connect(
         lambda _checked=False, row_index=index: self.edit(row_index)
     )
     tmp_menu.addSeparator()
-    tmp_delete = tmp_menu.addAction("Delete")
+    tmp_delete = tmp_menu.addAction(
+        _icons.make_icon(_icons.draw_trash, 14, self._palette.danger),
+        "Delete",
+    )
     tmp_delete.triggered.connect(
         lambda _checked=False, scene_name=tmp_name: self.delete_requested.emit(
             scene_name
@@ -1215,45 +1392,172 @@ class _ScenesListView(QtWidgets.QListView):
     tmp_menu = self.build_context_menu(tmp_index)
     tmp_menu.exec(event.globalPos())
 
+  def startDrag(self, supported_actions: QtCore.Qt.DropAction) -> None:
+    """Starts an internal drag with a translucent ghost card and dimmed source.
+
+    Args:
+      supported_actions: Drag actions allowed by Qt.
+    """
+    tmp_indexes = self.selectedIndexes()
+    tmp_model = self.model()
+    if not tmp_indexes or tmp_model is None:
+      return
+    tmp_index = tmp_indexes[0]
+    tmp_delegate = self.itemDelegate()
+    tmp_drag = QtGui.QDrag(self)
+    tmp_drag.setMimeData(tmp_model.mimeData(tmp_indexes))
+
+    if isinstance(tmp_delegate, _SceneItemDelegate):
+      tmp_row_rectangle = self.visualRect(tmp_index)
+      tmp_scale = max(1.0, float(self.devicePixelRatioF()))
+      tmp_pixmap = QtGui.QPixmap(
+          round(tmp_row_rectangle.width() * tmp_scale),
+          round(tmp_row_rectangle.height() * tmp_scale),
+      )
+      tmp_pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+      tmp_pixmap.setDevicePixelRatio(tmp_scale)
+      tmp_option = QtWidgets.QStyleOptionViewItem()
+      tmp_option.rect = QtCore.QRect(
+          0, 0, tmp_row_rectangle.width(), tmp_row_rectangle.height()
+      )
+      tmp_option.font = self.font()
+      tmp_option.state = QtWidgets.QStyle.StateFlag.State_Enabled
+      tmp_painter = QtGui.QPainter(tmp_pixmap)
+      try:
+        tmp_painter.setOpacity(0.85)
+        tmp_delegate.paint(tmp_painter, tmp_option, tmp_index)
+      finally:
+        tmp_painter.end()
+      tmp_drag.setPixmap(tmp_pixmap)
+      tmp_drag.setHotSpot(
+          QtCore.QPoint(
+              tmp_row_rectangle.width() // 2, tmp_row_rectangle.height() // 2
+          )
+      )
+      tmp_delegate.set_dragged_row(tmp_index.row())
+      self.viewport().update()
+
+    try:
+      tmp_drag.exec(supported_actions, QtCore.Qt.DropAction.MoveAction)
+    finally:
+      if isinstance(tmp_delegate, _SceneItemDelegate):
+        tmp_delegate.set_dragged_row(-1)
+      self._drop_slot = None
+      self.viewport().update()
+
+  def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
+    """Accepts internal scene row drags and rejects external drag payloads.
+
+    Args:
+      event: Qt drag enter event.
+    """
+    if self._is_internal_drag(event.source(), event.mimeData()):
+      event.acceptProposedAction()
+      return
+    event.ignore()
+
+  def dragMoveEvent(self, event: QtGui.QDragMoveEvent) -> None:
+    """Tracks the drop insertion slot so paintEvent renders an accent line.
+
+    Args:
+      event: Qt drag move event.
+    """
+    if not self._is_internal_drag(event.source(), event.mimeData()):
+      event.ignore()
+      return
+    tmp_slot = self._drop_slot_for_position(event.position().toPoint())
+    if tmp_slot != self._drop_slot:
+      self._drop_slot = tmp_slot
+      self.viewport().update()
+    event.acceptProposedAction()
+
+  def dragLeaveEvent(self, event: QtGui.QDragLeaveEvent) -> None:
+    """Clears the custom drop insertion line when the drag leaves the view.
+
+    Args:
+      event: Qt drag leave event.
+    """
+    if self._drop_slot is not None:
+      self._drop_slot = None
+      self.viewport().update()
+    super().dragLeaveEvent(event)
+
   def dropEvent(self, event: QtGui.QDropEvent) -> None:
     """Commits an internal row drag as an atomic reorder without recall.
 
     Args:
       event: Qt drop event.
     """
+    self._drop_slot = None
     tmp_mime = event.mimeData()
     tmp_model = self.model()
     if (
-        event.source() not in (self, None)
-        or tmp_mime is None
-        or not tmp_mime.hasFormat(SCENE_ROW_MIME)
+        not self._is_internal_drag(event.source(), tmp_mime)
         or tmp_model is None
-        or tmp_model.rowCount() == 0
     ):
+      self.viewport().update()
       event.ignore()
       return
     try:
       tmp_source_row = int(bytes(tmp_mime.data(SCENE_ROW_MIME)).decode("ascii"))
     except ValueError:
+      self.viewport().update()
       event.ignore()
       return
-    tmp_position = event.position().toPoint()
-    tmp_target_index = self.indexAt(tmp_position)
-    if not tmp_target_index.isValid():
-      tmp_slot = tmp_model.rowCount()
-    elif tmp_position.y() > self.visualRect(tmp_target_index).center().y():
-      tmp_slot = tmp_target_index.row() + 1
-    else:
-      tmp_slot = tmp_target_index.row()
+    tmp_slot = self._drop_slot_for_position(event.position().toPoint())
     tmp_destination = (
         tmp_slot - 1 if tmp_slot > tmp_source_row else tmp_slot
     )
     tmp_destination = max(0, min(tmp_model.rowCount() - 1, tmp_destination))
     self._press_position = None
     self._pressed_index = QtCore.QModelIndex()
-    self._pressed_delete = False
+    self._pressed_action = None
     self.reorder_requested.emit(tmp_source_row, tmp_destination)
+    self.viewport().update()
     event.acceptProposedAction()
+
+  def paintEvent(self, event: QtGui.QPaintEvent) -> None:
+    """Paints scene cards and an accent insertion line during row drag.
+
+    Args:
+      event: Qt paint event.
+    """
+    super().paintEvent(event)
+    tmp_model = self.model()
+    if (
+        self._drop_slot is None
+        or tmp_model is None
+        or tmp_model.rowCount() == 0
+    ):
+      return
+    tmp_count = tmp_model.rowCount()
+    if self._drop_slot >= tmp_count:
+      tmp_line_y = float(
+          self.visualRect(tmp_model.index(tmp_count - 1, 0)).bottom() + 1
+      )
+    else:
+      tmp_line_y = float(
+          self.visualRect(tmp_model.index(self._drop_slot, 0)).top()
+      )
+    tmp_left_x = 12.0
+    tmp_right_x = max(tmp_left_x + 16.0, float(self.viewport().width() - 12))
+    tmp_painter = QtGui.QPainter(self.viewport())
+    try:
+      tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+      tmp_accent = _theme.parse_color(self._palette.accent)
+      tmp_painter.setPen(QtGui.QPen(tmp_accent, 2.0))
+      tmp_painter.drawLine(
+          QtCore.QPointF(tmp_left_x, tmp_line_y),
+          QtCore.QPointF(tmp_right_x, tmp_line_y),
+      )
+      tmp_painter.setPen(QtCore.Qt.PenStyle.NoPen)
+      tmp_painter.setBrush(tmp_accent)
+      tmp_painter.drawEllipse(QtCore.QPointF(tmp_left_x, tmp_line_y), 3.0, 3.0)
+      tmp_painter.drawEllipse(
+          QtCore.QPointF(tmp_right_x, tmp_line_y), 3.0, 3.0
+      )
+    finally:
+      tmp_painter.end()
 
 
 class ScenesPanelWidget(QtWidgets.QWidget):

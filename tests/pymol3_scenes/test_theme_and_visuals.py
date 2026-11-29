@@ -449,3 +449,213 @@ def test_inline_editor_geometry_is_compact_and_styled(scene_window):
   assert tmp_editor.height() <= _scenes_panel.EDITOR_HEIGHT + 2
 
 
+def test_row_inline_update_button_updates_without_recalling(
+    scene_window, monkeypatch
+):
+  """Clicking row Update refreshes that scene and message without recalling.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Spies on ``cmd.scene`` calls.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.pseudoatom("mol", pos=[0.0, 0.0, 0.0])
+  pymol.cmd.scene("001", "store", message="Keep alpha")
+  pymol.cmd.turn("y", 45)
+  pymol.cmd.scene("002", "store", message="Beta")
+  tmp_screen_view = pymol.cmd.get_view()
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_view.resize(260, 260)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_calls = []
+  tmp_real_scene = pymol.cmd.scene
+
+  def tmp_spy_scene(*args, **kwargs):
+    """Records ``cmd.scene`` invocations while forwarding to PyMOL.
+
+    Args:
+      *args: Positional command arguments.
+      **kwargs: Keyword command arguments.
+
+    Returns:
+      Result of ``pymol.cmd.scene``.
+    """
+    tmp_calls.append((args, kwargs))
+    return tmp_real_scene(*args, **kwargs)
+
+  monkeypatch.setattr(pymol.cmd, "scene", tmp_spy_scene)
+
+  tmp_first_index = tmp_view.model().index(0, 0)
+  tmp_update_rectangle = tmp_view.itemDelegate().update_button_rect(
+      tmp_view.visualRect(tmp_first_index)
+  )
+  tmp_center = tmp_update_rectangle.center()
+  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
+  tmp_press = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonPress,
+      qt.QtCore.QPointF(tmp_center),
+      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
+      tmp_button,
+      tmp_button,
+      tmp_modifiers,
+  )
+  tmp_release = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonRelease,
+      qt.QtCore.QPointF(tmp_center),
+      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
+      tmp_button,
+      qt.QtCore.Qt.MouseButton.NoButton,
+      tmp_modifiers,
+  )
+  tmp_view.mousePressEvent(tmp_press)
+  tmp_view.mouseReleaseEvent(tmp_release)
+
+  assert len(tmp_calls) == 1
+  assert tmp_calls[0][0] == ("001", "update")
+  assert pymol.cmd.get_scene_message("001") == "Keep alpha"
+  pymol.cmd.scene("002", "recall", animate=0)
+  pymol.cmd.scene("001", "recall", animate=0)
+  assert abs(pymol.cmd.get_view()[0] - tmp_screen_view[0]) < 1e-4
+
+
+def test_hover_tracking_updates_delegate_state_and_clears_on_leave(
+    scene_window,
+):
+  """Pointer moves track row/action hover state and clear cleanly on leave.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_delegate = tmp_view.itemDelegate()
+  tmp_view.resize(260, 240)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_row_rectangle = tmp_view.visualRect(tmp_view.model().index(0, 0))
+  for tmp_target, tmp_expected_action in (
+      (tmp_row_rectangle.center(), None),
+      (tmp_delegate.update_button_rect(tmp_row_rectangle).center(), "update"),
+      (tmp_delegate.delete_button_rect(tmp_row_rectangle).center(), "delete"),
+  ):
+    tmp_move = qt.QtGui.QMouseEvent(
+        qt.QtCore.QEvent.Type.MouseMove,
+        qt.QtCore.QPointF(tmp_target),
+        qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_target)),
+        qt.QtCore.Qt.MouseButton.NoButton,
+        qt.QtCore.Qt.MouseButton.NoButton,
+        qt.QtCore.Qt.KeyboardModifier.NoModifier,
+    )
+    tmp_view.mouseMoveEvent(tmp_move)
+    assert tmp_delegate._hovered_row == 0
+    assert tmp_delegate._hovered_action == tmp_expected_action
+
+  tmp_view.leaveEvent(qt.QtCore.QEvent(qt.QtCore.QEvent.Type.Leave))
+  assert tmp_delegate._hovered_row == -1
+  assert tmp_delegate._hovered_action is None
+
+
+def test_custom_drop_indicator_tracks_slot_and_clears_after_drop(
+    scene_window, monkeypatch
+):
+  """Drag movement tracks custom drop insertion slot and clears on drop.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Ties drop event source to the scenes list view.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_model = tmp_view.model()
+  tmp_view.resize(260, 240)
+  qt.QtWidgets.QApplication.processEvents()
+
+  assert not tmp_view.showDropIndicator()
+  tmp_mime = tmp_model.mimeData([tmp_model.index(1, 0)])
+  tmp_top = tmp_view.visualRect(tmp_model.index(0, 0)).topLeft()
+  tmp_position = qt.QtCore.QPointF(tmp_top.x() + 12, tmp_top.y() + 4)
+  tmp_drag_move = qt.QtGui.QDragMoveEvent(
+      tmp_position.toPoint(),
+      qt.QtCore.Qt.DropAction.MoveAction,
+      tmp_mime,
+      qt.QtCore.Qt.MouseButton.LeftButton,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  monkeypatch.setattr(tmp_drag_move, "source", lambda: tmp_view)
+  tmp_view.dragMoveEvent(tmp_drag_move)
+  assert tmp_view._drop_slot == 0
+  tmp_grabbed = tmp_view.grab()
+  assert not tmp_grabbed.isNull()
+
+  tmp_drop = qt.QtGui.QDropEvent(
+      tmp_position,
+      qt.QtCore.Qt.DropAction.MoveAction,
+      tmp_mime,
+      qt.QtCore.Qt.MouseButton.LeftButton,
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  monkeypatch.setattr(tmp_drop, "source", lambda: tmp_view)
+  tmp_view.dropEvent(tmp_drop)
+  assert tmp_view._drop_slot is None
+  assert pymol.cmd.get_scene_list() == ["002", "001"]
+
+
+def test_context_menu_uses_scoped_theme_and_icons(scene_window):
+  """Right-click menu carries scoped theme QSS and icons on every action.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_menu = tmp_view.build_context_menu(tmp_view.model().index(0, 0))
+  try:
+    assert tmp_menu.objectName() == "scenes_context_menu"
+    assert "#scenes_context_menu" in tmp_menu.styleSheet()
+    tmp_actions = [
+        tmp_action for tmp_action in tmp_menu.actions()
+        if not tmp_action.isSeparator()
+    ]
+    assert [tmp_action.text() for tmp_action in tmp_actions] == [
+        "Recall",
+        "Update",
+        "Rename",
+        "Delete",
+    ]
+    assert all(not tmp_action.icon().isNull() for tmp_action in tmp_actions)
+  finally:
+    tmp_menu.deleteLater()
+
+
+
