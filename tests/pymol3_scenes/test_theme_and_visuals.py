@@ -267,3 +267,185 @@ def test_make_icon_produces_valid_qicon_at_requested_size(scene_window):
   assert not tmp_pixmap.isNull()
   assert _count_opaque_pixels(tmp_pixmap.toImage()) > 0
 
+
+def _sample_png_bytes(color_name: str = "#336699") -> bytes:
+  """Builds valid 220x124 PNG bytes for delegate paint tests.
+
+  Args:
+    color_name: Fill color name or hex code.
+
+  Returns:
+    Encoded PNG bytes.
+  """
+  tmp_image = qt.QtGui.QImage(
+      220, 124, qt.QtGui.QImage.Format.Format_RGBA8888
+  )
+  tmp_image.fill(qt.QtGui.QColor(color_name))
+  tmp_buffer = qt.QtCore.QBuffer()
+  tmp_buffer.open(qt.QtCore.QIODevice.OpenModeFlag.WriteOnly)
+  tmp_image.save(tmp_buffer, "PNG")
+  return bytes(tmp_buffer.data())
+
+
+def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
+  """Card geometry lays out thumbnail, text, editor, and action pills cleanly.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+  """
+  from pymol3 import _scenes_panel
+
+  assert scene_window is not None
+  tmp_delegate = _scenes_panel._SceneItemDelegate()
+  tmp_row_rectangle = qt.QtCore.QRect(0, 0, 260, _scenes_panel.ROW_HEIGHT)
+
+  tmp_card = tmp_delegate.card_rect(tmp_row_rectangle)
+  tmp_thumbnail = tmp_delegate.thumbnail_rect(tmp_row_rectangle)
+  tmp_text = tmp_delegate.text_rect(tmp_row_rectangle)
+  tmp_editor = tmp_delegate.editor_rect(tmp_row_rectangle)
+  tmp_update = tmp_delegate.update_button_rect(tmp_row_rectangle)
+  tmp_delete = tmp_delegate.delete_button_rect(tmp_row_rectangle)
+
+  assert tmp_card.height() < tmp_row_rectangle.height()
+  assert tmp_thumbnail.size() == qt.QtCore.QSize(96, 54)
+  assert tmp_card.contains(tmp_thumbnail)
+  assert tmp_card.contains(tmp_text)
+  assert tmp_card.contains(tmp_editor)
+  assert tmp_card.contains(tmp_update)
+  assert tmp_card.contains(tmp_delete)
+
+  assert not tmp_thumbnail.intersects(tmp_text)
+  assert not tmp_update.intersects(tmp_delete)
+  assert tmp_editor.height() == _scenes_panel.EDITOR_HEIGHT
+  assert tmp_row_rectangle.center().x() < tmp_update.left()
+
+
+def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
+  """Delegate renders distinct card visuals across states and DPR scales.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+  """
+  from pymol3 import _scenes_panel
+  from pymol3 import _theme
+
+  assert scene_window is not None
+  tmp_model = _scenes_panel._ScenesListModel()
+  tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#4477AA"))
+  assert tmp_pixmap is not None
+  tmp_model.set_entries(
+      [
+          _scenes_panel._SceneEntry(
+              name="Active site",
+              pixmap=tmp_pixmap,
+              message="Key hydrogen bonds",
+          ),
+          _scenes_panel._SceneEntry(
+              name="Overview",
+              pixmap=None,
+              message="",
+          ),
+      ],
+      current_name="Active site",
+  )
+  tmp_delegate = _scenes_panel._SceneItemDelegate()
+
+  def _render_row(
+      row_index: int,
+      selected: bool = False,
+      hovered: bool = False,
+      hovered_action: str | None = None,
+      dragged: bool = False,
+      scale: float = 1.0,
+  ) -> qt.QtGui.QImage:
+    """Renders a single row into an image with the requested states.
+
+    Args:
+      row_index: Row to render.
+      selected: Whether Qt selection flag is set.
+      hovered: Whether row is currently hovered.
+      hovered_action: Hovered action button key, if any.
+      dragged: Whether row is currently being dragged.
+      scale: Device pixel ratio for HiDPI verification.
+
+    Returns:
+      Rendered ``QImage``.
+    """
+    tmp_width = 264
+    tmp_height = _scenes_panel.ROW_HEIGHT
+    tmp_canvas = qt.QtGui.QImage(
+        round(tmp_width * scale),
+        round(tmp_height * scale),
+        qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+    )
+    tmp_canvas.setDevicePixelRatio(scale)
+    tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+    tmp_option = qt.QtWidgets.QStyleOptionViewItem()
+    tmp_option.rect = qt.QtCore.QRect(0, 0, tmp_width, tmp_height)
+    tmp_option.state = qt.QtWidgets.QStyle.StateFlag.State_Enabled
+    if selected:
+      tmp_option.state |= qt.QtWidgets.QStyle.StateFlag.State_Selected
+    tmp_delegate.set_hover_state(row_index if hovered else -1, hovered_action)
+    tmp_delegate.set_dragged_row(row_index if dragged else -1)
+    tmp_painter = qt.QtGui.QPainter(tmp_canvas)
+    try:
+      tmp_delegate.paint(tmp_painter, tmp_option, tmp_model.index(row_index, 0))
+    finally:
+      tmp_painter.end()
+    return tmp_canvas
+
+  for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
+    tmp_delegate.set_palette(tmp_palette)
+    tmp_active_image = _render_row(0, scale=2.0)
+    tmp_resting_image = _render_row(1, scale=2.0)
+    tmp_selected_image = _render_row(1, selected=True)
+    tmp_active_selected_image = _render_row(0, selected=True)
+    tmp_hover_update_image = _render_row(
+        1, hovered=True, hovered_action="update"
+    )
+    tmp_hover_delete_image = _render_row(
+        1, hovered=True, hovered_action="delete"
+    )
+    tmp_dragged_image = _render_row(0, dragged=True)
+
+    assert _count_opaque_pixels(tmp_active_image) > 0
+    assert tmp_active_image != tmp_resting_image
+    assert tmp_selected_image != tmp_resting_image
+    assert tmp_active_selected_image != tmp_selected_image
+    assert tmp_hover_update_image != tmp_hover_delete_image
+    assert tmp_dragged_image != tmp_active_image
+
+
+def test_inline_editor_geometry_is_compact_and_styled(scene_window):
+  """F2 inline rename creates a compact #scenes_inline_editor on line one.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import _scenes_panel
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_view.resize(260, 240)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_view.setCurrentIndex(tmp_view.model().index(0, 0))
+  tmp_press = qt.QtGui.QKeyEvent(
+      qt.QtCore.QEvent.Type.KeyPress,
+      int(qt.QtCore.Qt.Key.Key_F2),
+      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  )
+  qt.QtWidgets.QApplication.sendEvent(tmp_view, tmp_press)
+  assert tmp_view.state() == qt.QtWidgets.QAbstractItemView.State.EditingState
+  tmp_editor = tmp_view.findChild(qt.QtWidgets.QLineEdit)
+  assert tmp_editor is not None
+  assert tmp_editor.objectName() == "scenes_inline_editor"
+  assert tmp_editor.height() <= _scenes_panel.EDITOR_HEIGHT + 2
+
+

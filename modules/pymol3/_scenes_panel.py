@@ -8,6 +8,8 @@ import importlib
 from collections.abc import Callable
 
 import pymol.Qt
+from pymol3 import _icons
+from pymol3 import _theme
 from pymol3 import scenes
 from pymol3 import ui
 
@@ -27,17 +29,32 @@ SETTING_SCENES_CHANGED = 254
 SETTING_SCENE_CURRENT_NAME = 396
 """PyMOL setting index holding the currently recalled scene key."""
 
-THUMBNAIL_WIDTH = 88
+THUMBNAIL_WIDTH = 96
 """Width in pixels of rendered scene thumbnails (16:9 ratio)."""
 
-THUMBNAIL_HEIGHT = 50
+THUMBNAIL_HEIGHT = 54
 """Height in pixels of rendered scene thumbnails (16:9 ratio)."""
 
-ROW_HEIGHT = 64
-"""Height in pixels of each scene row in the panel list."""
+THUMBNAIL_RADIUS = 6
+"""Corner radius in pixels of rounded thumbnail frames."""
+
+CARD_RADIUS = 10
+"""Corner radius in pixels of each scene card."""
+
+ROW_HEIGHT = 76
+"""Outer height in pixels allocated to each scene card slot."""
 
 DELETE_BUTTON_SIZE = 24
-"""Square size in pixels of the per-row delete hit target."""
+"""Square size in pixels of each per-row action button hit target."""
+
+ACTION_BUTTON_SIZE = 24
+"""Square size in pixels of row hover action buttons."""
+
+EDITOR_HEIGHT = 26
+"""Fixed compact height in pixels of the inline scene rename editor."""
+
+MAX_SCALED_CACHE_ENTRIES = 128
+"""Maximum cached HiDPI thumbnail pixmaps kept on the item delegate."""
 
 PIXMAP_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 1
 """Model role returning the ``QPixmap`` thumbnail, or None for placeholder."""
@@ -372,14 +389,58 @@ class _ScenesListModel(QtCore.QAbstractListModel):
 
 
 class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
-  """Paints scene thumbnails, current-scene highlights, names, and delete."""
+  """Paints modern rounded scene cards, HiDPI thumbnails, and hover actions."""
+
+  def __init__(self, parent: QtCore.QObject | None = None) -> None:
+    """Initializes palette, hover tracking, and HiDPI thumbnail cache.
+
+    Args:
+      parent: Optional Qt parent object.
+    """
+    super().__init__(parent)
+    self._palette = _theme.palette_for(_theme.detect_color_scheme())
+    """Active semantic theme palette used for custom painting."""
+    self._hovered_row = -1
+    """Row index currently under the pointer, or -1."""
+    self._hovered_action: str | None = None
+    """Hovered row action key (``update`` or ``delete``), or None."""
+    self._dragged_row = -1
+    """Row index currently dimmed while being dragged, or -1."""
+    self._scaled_cache: dict[tuple[int, int, int, int], QtGui.QPixmap] = {}
+    """Bounded HiDPI scaled pixmap cache keyed by source key, size, and DPR."""
+
+  def set_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates the color palette used when painting scene cards.
+
+    Args:
+      palette: Active dark or light theme palette.
+    """
+    self._palette = palette
+
+  def set_hover_state(self, row: int, action: str | None = None) -> None:
+    """Updates which row and inline action button appear hovered.
+
+    Args:
+      row: Zero-based hovered row index, or -1 when pointer left.
+      action: Hovered action identifier (``update`` or ``delete``), or None.
+    """
+    self._hovered_row = row
+    self._hovered_action = action
+
+  def set_dragged_row(self, row: int) -> None:
+    """Marks the row currently being dragged so it renders dimmed.
+
+    Args:
+      row: Dragged zero-based row index, or -1 when idle.
+    """
+    self._dragged_row = row
 
   def sizeHint(
       self,
       _option: QtWidgets.QStyleOptionViewItem,
       _index: QtCore.QModelIndex,
   ) -> QtCore.QSize:
-    """Returns a fixed row height suitable for 16:9 thumbnails.
+    """Returns a fixed card slot height suitable for 16:9 thumbnails.
 
     Args:
       _option: Style option (unused).
@@ -388,53 +449,450 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     Returns:
       Size hint with ``ROW_HEIGHT`` height.
     """
-    return QtCore.QSize(220, ROW_HEIGHT)
+    return QtCore.QSize(240, ROW_HEIGHT)
+
+  def card_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the inner rounded card bounding box inside a list row slot.
+
+    Args:
+      row_rect: Outer bounding rectangle of the row slot.
+
+    Returns:
+      Card rectangle inset horizontally by 8 px and vertically by 4 px.
+    """
+    return QtCore.QRect(
+        row_rect.left() + 8,
+        row_rect.top() + 4,
+        max(120, row_rect.width() - 16),
+        max(44, row_rect.height() - 8),
+    )
+
+  def _grip_rect(self, card: QtCore.QRect) -> QtCore.QRect:
+    """Computes the drag-grip dot cluster rectangle on the left of a card.
+
+    Args:
+      card: Inner card bounding box.
+
+    Returns:
+      Grip target rectangle.
+    """
+    tmp_top = card.top() + (card.height() - 16) // 2
+    return QtCore.QRect(card.left() + 3, tmp_top, 10, 16)
+
+  def thumbnail_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the 16:9 thumbnail bounding rectangle inside ``row_rect``.
+
+    Args:
+      row_rect: Outer bounding rectangle of the row slot.
+
+    Returns:
+      ``THUMBNAIL_WIDTH`` by ``THUMBNAIL_HEIGHT`` rectangle inside the card.
+    """
+    tmp_card = self.card_rect(row_rect)
+    tmp_top = tmp_card.top() + (tmp_card.height() - THUMBNAIL_HEIGHT) // 2
+    return QtCore.QRect(
+        tmp_card.left() + 14,
+        tmp_top,
+        THUMBNAIL_WIDTH,
+        THUMBNAIL_HEIGHT,
+    )
 
   def delete_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
     """Computes the hit target rectangle for the row's inline delete button.
 
     Args:
-      row_rect: Bounding rectangle of the row.
+      row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Square rectangle aligned to the right edge of the row.
+      Square action rectangle near the card's right edge.
     """
-    tmp_top = row_rect.top() + (row_rect.height() - DELETE_BUTTON_SIZE) // 2
-    tmp_left = row_rect.right() - DELETE_BUTTON_SIZE - 8
+    tmp_card = self.card_rect(row_rect)
+    tmp_top = tmp_card.top() + (tmp_card.height() - ACTION_BUTTON_SIZE) // 2
+    tmp_left = tmp_card.right() - ACTION_BUTTON_SIZE - 8
     return QtCore.QRect(
-        tmp_left, tmp_top, DELETE_BUTTON_SIZE, DELETE_BUTTON_SIZE
+        tmp_left, tmp_top, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE
+    )
+
+  def update_button_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the hit target rectangle for the row's inline update button.
+
+    Args:
+      row_rect: Outer bounding rectangle of the row slot.
+
+    Returns:
+      Square action rectangle immediately left of the delete button.
+    """
+    tmp_delete = self.delete_button_rect(row_rect)
+    tmp_left = tmp_delete.left() - ACTION_BUTTON_SIZE - 4
+    return QtCore.QRect(
+        tmp_left,
+        tmp_delete.top(),
+        ACTION_BUTTON_SIZE,
+        ACTION_BUTTON_SIZE,
     )
 
   def text_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the text and inline-editor rectangle for a row.
+    """Computes the resting text area between the thumbnail and action buttons.
 
     Args:
-      row_rect: Bounding rectangle of the row.
+      row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Rectangle between the thumbnail and the delete button.
+      Content rectangle for title and metadata lines.
     """
-    tmp_left = row_rect.left() + 12 + THUMBNAIL_WIDTH + 10
-    tmp_right = self.delete_button_rect(row_rect).left() - 6
+    tmp_card = self.card_rect(row_rect)
+    tmp_thumb = self.thumbnail_rect(row_rect)
+    tmp_update = self.update_button_rect(row_rect)
+    tmp_left = tmp_thumb.right() + 10
+    tmp_right = tmp_update.left() - 6
     return QtCore.QRect(
         tmp_left,
-        row_rect.top() + 6,
+        tmp_card.top() + 8,
         max(40, tmp_right - tmp_left),
-        row_rect.height() - 12,
+        max(28, tmp_card.height() - 16),
     )
 
-  def _thumbnail_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the thumbnail bounding rectangle on the left of a row.
+  def editor_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes a compact single-line geometry for the inline rename box.
 
     Args:
-      row_rect: Bounding rectangle of the row.
+      row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      ``THUMBNAIL_WIDTH`` by ``THUMBNAIL_HEIGHT`` rectangle.
+      Compact ``EDITOR_HEIGHT`` rectangle aligned to the scene title line.
     """
-    tmp_top = row_rect.top() + (row_rect.height() - THUMBNAIL_HEIGHT) // 2
+    tmp_card = self.card_rect(row_rect)
+    tmp_thumb = self.thumbnail_rect(row_rect)
+    tmp_left = tmp_thumb.right() + 8
+    tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
-        row_rect.left() + 12, tmp_top, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT
+        tmp_left,
+        tmp_card.top() + 10,
+        max(60, tmp_right - tmp_left),
+        EDITOR_HEIGHT,
+    )
+
+  def _scaled_thumbnail(
+      self,
+      pixmap: QtGui.QPixmap,
+      target_size: QtCore.QSize,
+      device_scale: float,
+  ) -> QtGui.QPixmap:
+    """Scales ``pixmap`` cleanly at physical resolution and caches the result.
+
+    Args:
+      pixmap: Source scene thumbnail pixmap.
+      target_size: Logical pixel target dimensions.
+      device_scale: Active painter device pixel ratio.
+
+    Returns:
+      Crisply scaled ``QPixmap`` tagged with ``device_scale``.
+    """
+    tmp_scale = max(1.0, float(device_scale))
+    tmp_cache_key = (
+        int(pixmap.cacheKey()),
+        target_size.width(),
+        target_size.height(),
+        round(tmp_scale * 100),
+    )
+    tmp_cached = self._scaled_cache.get(tmp_cache_key)
+    if tmp_cached is not None:
+      return tmp_cached
+    tmp_physical_width = max(1, round(target_size.width() * tmp_scale))
+    tmp_physical_height = max(1, round(target_size.height() * tmp_scale))
+    tmp_scaled = pixmap.scaled(
+        QtCore.QSize(tmp_physical_width, tmp_physical_height),
+        QtCore.Qt.AspectRatioMode.KeepAspectRatio,
+        QtCore.Qt.TransformationMode.SmoothTransformation,
+    )
+    tmp_scaled.setDevicePixelRatio(tmp_scale)
+    if len(self._scaled_cache) >= MAX_SCALED_CACHE_ENTRIES:
+      self._scaled_cache.clear()
+    self._scaled_cache[tmp_cache_key] = tmp_scaled
+    return tmp_scaled
+
+  def _paint_card_surface(
+      self,
+      painter: QtGui.QPainter,
+      card: QtCore.QRect,
+      selected: bool,
+      current: bool,
+      hovered: bool,
+  ) -> None:
+    """Paints the card container, border state, and active indicator bar.
+
+    Args:
+      painter: Active Qt painter.
+      card: Inner card rectangle.
+      selected: Whether the row holds Qt selection focus.
+      current: Whether the row represents PyMOL's active scene.
+      hovered: Whether the pointer is currently over the row.
+    """
+    tmp_palette = self._palette
+    if current:
+      tmp_fill = _theme.parse_color(tmp_palette.accent_subtle)
+      tmp_border = _theme.parse_color(
+          tmp_palette.accent if selected else tmp_palette.accent_border
+      )
+      tmp_border_width = 1.6 if selected else 1.4
+    elif selected:
+      tmp_fill = _theme.parse_color(tmp_palette.surface_card_hover)
+      tmp_border = _theme.parse_color(tmp_palette.focus_ring)
+      tmp_border_width = 1.5
+    elif hovered:
+      tmp_fill = _theme.parse_color(tmp_palette.surface_card_hover)
+      tmp_border = _theme.parse_color(tmp_palette.border_strong)
+      tmp_border_width = 1.0
+    else:
+      tmp_fill = _theme.parse_color(tmp_palette.surface_card)
+      tmp_border = _theme.parse_color(tmp_palette.border_subtle)
+      tmp_border_width = 1.0
+
+    tmp_card_float = QtCore.QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5)
+    painter.setPen(QtGui.QPen(tmp_border, tmp_border_width))
+    painter.setBrush(tmp_fill)
+    painter.drawRoundedRect(tmp_card_float, CARD_RADIUS, CARD_RADIUS)
+
+    if current:
+      tmp_bar = QtCore.QRectF(
+          card.left() + 4.0,
+          card.top() + 10.0,
+          3.0,
+          max(8.0, float(card.height() - 20)),
+      )
+      painter.setPen(QtCore.Qt.PenStyle.NoPen)
+      painter.setBrush(_theme.parse_color(tmp_palette.accent))
+      painter.drawRoundedRect(tmp_bar, 1.5, 1.5)
+
+    if hovered or selected:
+      _icons.draw_drag_grip(
+          painter,
+          QtCore.QRectF(self._grip_rect(card)),
+          tmp_palette.text_muted,
+      )
+
+  def _paint_thumbnail(
+      self,
+      painter: QtGui.QPainter,
+      thumb_rect: QtCore.QRect,
+      pixmap: object,
+      device_scale: float,
+  ) -> None:
+    """Paints a clipped 16:9 HiDPI thumbnail or modern placeholder frame.
+
+    Args:
+      painter: Active Qt painter.
+      thumb_rect: Target thumbnail rectangle.
+      pixmap: Cached ``QPixmap`` or None.
+      device_scale: Active painter device pixel ratio.
+    """
+    tmp_palette = self._palette
+    tmp_thumb_float = QtCore.QRectF(thumb_rect).adjusted(0.5, 0.5, -0.5, -0.5)
+    tmp_clip = QtGui.QPainterPath()
+    tmp_clip.addRoundedRect(
+        tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
+    )
+
+    painter.save()
+    painter.setClipPath(tmp_clip)
+    if isinstance(pixmap, QtGui.QPixmap) and not pixmap.isNull():
+      painter.fillRect(
+          thumb_rect, _theme.parse_color(tmp_palette.surface_well)
+      )
+      tmp_scaled = self._scaled_thumbnail(
+          pixmap, thumb_rect.size(), device_scale
+      )
+      tmp_logical_size = tmp_scaled.deviceIndependentSize()
+      tmp_draw_left = thumb_rect.left() + round(
+          (thumb_rect.width() - tmp_logical_size.width()) / 2.0
+      )
+      tmp_draw_top = thumb_rect.top() + round(
+          (thumb_rect.height() - tmp_logical_size.height()) / 2.0
+      )
+      painter.drawPixmap(tmp_draw_left, tmp_draw_top, tmp_scaled)
+    else:
+      painter.fillRect(
+          thumb_rect, _theme.parse_color(tmp_palette.surface_placeholder)
+      )
+      tmp_icon_side = 22.0
+      tmp_icon_rect = QtCore.QRectF(
+          thumb_rect.center().x() - tmp_icon_side / 2.0,
+          thumb_rect.center().y() - tmp_icon_side / 2.0,
+          tmp_icon_side,
+          tmp_icon_side,
+      )
+      _icons.draw_camera(painter, tmp_icon_rect, tmp_palette.text_muted)
+    painter.restore()
+
+    painter.setPen(
+        QtGui.QPen(_theme.parse_color(tmp_palette.border_thumbnail), 1.0)
+    )
+    painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
+    painter.drawRoundedRect(
+        tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
+    )
+
+  def _paint_text_content(
+      self,
+      painter: QtGui.QPainter,
+      row_rect: QtCore.QRect,
+      base_font: QtGui.QFont,
+      row_index: int,
+      name: str,
+      message: str,
+      current: bool,
+      show_actions: bool,
+  ) -> None:
+    """Paints the primary scene title, Active badge, and secondary metadata.
+
+    Args:
+      painter: Active Qt painter.
+      row_rect: Outer row slot rectangle.
+      base_font: View option font.
+      row_index: Zero-based scene order index.
+      name: Scene name.
+      message: Optional scene message.
+      current: Whether this scene is currently active in PyMOL.
+      show_actions: Whether trailing action buttons occupy the right edge.
+    """
+    tmp_palette = self._palette
+    tmp_card = self.card_rect(row_rect)
+    tmp_base_area = self.text_rect(row_rect)
+    tmp_right_limit = (
+        tmp_base_area.right()
+        if show_actions
+        else tmp_card.right() - 10
+    )
+    tmp_content_width = max(40, tmp_right_limit - tmp_base_area.left())
+
+    tmp_title_font = QtGui.QFont(base_font)
+    tmp_title_font.setPixelSize(13)
+    tmp_title_font.setWeight(
+        QtGui.QFont.Weight.DemiBold
+        if current
+        else QtGui.QFont.Weight.Medium
+    )
+    tmp_title_metrics = QtGui.QFontMetrics(tmp_title_font)
+
+    tmp_title_width = tmp_content_width
+    tmp_badge_width = 0
+    if current and not show_actions and tmp_content_width >= 104:
+      tmp_badge_width = 44
+      tmp_title_width = tmp_content_width - tmp_badge_width - 6
+
+    tmp_title_rect = QtCore.QRect(
+        tmp_base_area.left(), tmp_base_area.top() + 3, tmp_title_width, 20
+    )
+    painter.setFont(tmp_title_font)
+    painter.setPen(_theme.parse_color(tmp_palette.text_primary))
+    tmp_elided_name = tmp_title_metrics.elidedText(
+        name, QtCore.Qt.TextElideMode.ElideRight, tmp_title_rect.width()
+    )
+    painter.drawText(
+        tmp_title_rect,
+        QtCore.Qt.AlignmentFlag.AlignVCenter
+        | QtCore.Qt.AlignmentFlag.AlignLeft,
+        tmp_elided_name,
+    )
+
+    if tmp_badge_width > 0:
+      tmp_badge_rect = QtCore.QRectF(
+          float(tmp_base_area.left() + tmp_content_width - tmp_badge_width),
+          float(tmp_title_rect.top() + 2),
+          float(tmp_badge_width),
+          16.0,
+      )
+      painter.setPen(QtCore.Qt.PenStyle.NoPen)
+      painter.setBrush(_theme.parse_color(tmp_palette.accent_subtle))
+      painter.drawRoundedRect(tmp_badge_rect, 8.0, 8.0)
+      tmp_badge_font = QtGui.QFont(base_font)
+      tmp_badge_font.setPixelSize(10)
+      tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
+      painter.setFont(tmp_badge_font)
+      painter.setPen(_theme.parse_color(tmp_palette.accent))
+      painter.drawText(
+          tmp_badge_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "Active"
+      )
+
+    tmp_first_line = message.splitlines()[0].strip() if message.strip() else ""
+    if tmp_first_line:
+      tmp_meta_text = f"#{row_index + 1} · {tmp_first_line}"
+    elif current:
+      tmp_meta_text = f"#{row_index + 1} · Active view"
+    else:
+      tmp_meta_text = f"Scene #{row_index + 1}"
+
+    tmp_meta_font = QtGui.QFont(base_font)
+    tmp_meta_font.setPixelSize(11)
+    tmp_meta_font.setWeight(QtGui.QFont.Weight.Normal)
+    tmp_meta_metrics = QtGui.QFontMetrics(tmp_meta_font)
+    tmp_meta_rect = QtCore.QRect(
+        tmp_base_area.left(),
+        tmp_title_rect.bottom() + 4,
+        tmp_content_width,
+        18,
+    )
+    painter.setFont(tmp_meta_font)
+    painter.setPen(
+        _theme.parse_color(
+            tmp_palette.accent if current else tmp_palette.text_secondary
+        )
+    )
+    painter.drawText(
+        tmp_meta_rect,
+        QtCore.Qt.AlignmentFlag.AlignVCenter
+        | QtCore.Qt.AlignmentFlag.AlignLeft,
+        tmp_meta_metrics.elidedText(
+            tmp_meta_text,
+            QtCore.Qt.TextElideMode.ElideRight,
+            tmp_meta_rect.width(),
+        ),
+    )
+
+  def _paint_action_buttons(
+      self,
+      painter: QtGui.QPainter,
+      row_rect: QtCore.QRect,
+      row_index: int,
+  ) -> None:
+    """Paints per-row Update and Delete icon buttons when hovered or selected.
+
+    Args:
+      painter: Active Qt painter.
+      row_rect: Outer row slot rectangle.
+      row_index: Zero-based row index being painted.
+    """
+    tmp_palette = self._palette
+    tmp_update_rect = self.update_button_rect(row_rect)
+    tmp_delete_rect = self.delete_button_rect(row_rect)
+    tmp_hovered = self._hovered_row == row_index
+
+    tmp_update_hovered = tmp_hovered and self._hovered_action == "update"
+    if tmp_update_hovered:
+      painter.setPen(
+          QtGui.QPen(_theme.parse_color(tmp_palette.border_strong), 1.0)
+      )
+      painter.setBrush(_theme.parse_color(tmp_palette.surface_card))
+      painter.drawRoundedRect(QtCore.QRectF(tmp_update_rect), 6.0, 6.0)
+    _icons.draw_refresh(
+        painter,
+        QtCore.QRectF(tmp_update_rect).adjusted(4.0, 4.0, -4.0, -4.0),
+        tmp_palette.text_primary
+        if tmp_update_hovered
+        else tmp_palette.text_secondary,
+    )
+
+    tmp_delete_hovered = tmp_hovered and self._hovered_action == "delete"
+    if tmp_delete_hovered:
+      painter.setPen(QtCore.Qt.PenStyle.NoPen)
+      painter.setBrush(_theme.parse_color(tmp_palette.danger_subtle))
+      painter.drawRoundedRect(QtCore.QRectF(tmp_delete_rect), 6.0, 6.0)
+    _icons.draw_close(
+        painter,
+        QtCore.QRectF(tmp_delete_rect).adjusted(5.0, 5.0, -5.0, -5.0),
+        tmp_palette.danger
+        if tmp_delete_hovered
+        else tmp_palette.text_secondary,
     )
 
   def paint(
@@ -443,7 +901,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       option: QtWidgets.QStyleOptionViewItem,
       index: QtCore.QModelIndex,
   ) -> None:
-    """Paints a single scene row.
+    """Paints a single modern scene card row.
 
     Args:
       painter: Active Qt painter.
@@ -451,89 +909,74 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       index: Model index of the scene row.
     """
     painter.save()
-    tmp_palette = option.palette
+    painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+    tmp_row_index = index.row()
+    if tmp_row_index == self._dragged_row:
+      painter.setOpacity(0.4)
+
     tmp_selected = bool(
         option.state & QtWidgets.QStyle.StateFlag.State_Selected
     )
     tmp_current = bool(index.data(IS_CURRENT_ROLE))
-    if tmp_selected:
-      painter.fillRect(option.rect, tmp_palette.highlight())
-    elif tmp_current:
-      tmp_tint = QtGui.QColor(tmp_palette.highlight().color())
-      tmp_tint.setAlpha(36)
-      painter.fillRect(option.rect, tmp_tint)
-    if tmp_current:
-      tmp_bar = QtCore.QRect(
-          option.rect.left(),
-          option.rect.top() + 2,
-          3,
-          option.rect.height() - 4,
-      )
-      painter.fillRect(tmp_bar, tmp_palette.highlight())
+    tmp_hovered = self._hovered_row == tmp_row_index
+    tmp_show_actions = tmp_hovered or tmp_selected
 
-    tmp_thumb_rect = self._thumbnail_rect(option.rect)
-    tmp_pixmap = index.data(PIXMAP_ROLE)
-    if isinstance(tmp_pixmap, QtGui.QPixmap) and not tmp_pixmap.isNull():
-      tmp_scaled = tmp_pixmap.scaled(
-          tmp_thumb_rect.size(),
-          QtCore.Qt.AspectRatioMode.KeepAspectRatio,
-          QtCore.Qt.TransformationMode.SmoothTransformation,
-      )
-      tmp_draw_x = (
-          tmp_thumb_rect.left()
-          + (tmp_thumb_rect.width() - tmp_scaled.width()) // 2
-      )
-      tmp_draw_y = (
-          tmp_thumb_rect.top()
-          + (tmp_thumb_rect.height() - tmp_scaled.height()) // 2
-      )
-      painter.drawPixmap(tmp_draw_x, tmp_draw_y, tmp_scaled)
-    else:
-      painter.setPen(tmp_palette.mid().color())
-      painter.setBrush(tmp_palette.base())
-      painter.drawRoundedRect(tmp_thumb_rect, 4, 4)
-      painter.drawText(
-          tmp_thumb_rect,
-          QtCore.Qt.AlignmentFlag.AlignCenter,
-          "No preview",
-      )
-
-    tmp_text_rect = self.text_rect(option.rect)
-    tmp_font = QtGui.QFont(option.font)
-    tmp_font.setBold(tmp_current)
-    painter.setFont(tmp_font)
-    tmp_text_color = (
-        tmp_palette.highlightedText().color()
-        if tmp_selected
-        else tmp_palette.text().color()
+    tmp_card = self.card_rect(option.rect)
+    self._paint_card_surface(
+        painter, tmp_card, tmp_selected, tmp_current, tmp_hovered
     )
-    painter.setPen(tmp_text_color)
-    tmp_metrics = QtGui.QFontMetrics(tmp_font)
-    tmp_elided = tmp_metrics.elidedText(
+
+    tmp_device = painter.device()
+    tmp_scale = (
+        float(tmp_device.devicePixelRatioF())
+        if tmp_device is not None and hasattr(tmp_device, "devicePixelRatioF")
+        else 1.0
+    )
+    self._paint_thumbnail(
+        painter,
+        self.thumbnail_rect(option.rect),
+        index.data(PIXMAP_ROLE),
+        tmp_scale,
+    )
+
+    tmp_message = str(
+        index.data(int(QtCore.Qt.ItemDataRole.ToolTipRole)) or ""
+    )
+    self._paint_text_content(
+        painter,
+        option.rect,
+        option.font,
+        tmp_row_index,
         str(index.data() or ""),
-        QtCore.Qt.TextElideMode.ElideRight,
-        tmp_text_rect.width(),
-    )
-    painter.drawText(
-        tmp_text_rect,
-        (
-            QtCore.Qt.AlignmentFlag.AlignVCenter
-            | QtCore.Qt.AlignmentFlag.AlignLeft
-        ),
-        tmp_elided,
+        tmp_message,
+        tmp_current,
+        tmp_show_actions,
     )
 
-    tmp_delete_rect = self.delete_button_rect(option.rect)
-    tmp_delete_color = (
-        tmp_palette.highlightedText().color()
-        if tmp_selected
-        else tmp_palette.placeholderText().color()
-    )
-    painter.setPen(tmp_delete_color)
-    painter.drawText(
-        tmp_delete_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "\u00d7"
-    )
+    if tmp_show_actions:
+      self._paint_action_buttons(painter, option.rect, tmp_row_index)
     painter.restore()
+
+  def createEditor(
+      self,
+      parent: QtWidgets.QWidget,
+      _option: QtWidgets.QStyleOptionViewItem,
+      _index: QtCore.QModelIndex,
+  ) -> QtWidgets.QLineEdit:
+    """Creates a compact styled ``QLineEdit`` for inline scene renaming.
+
+    Args:
+      parent: Viewport widget owning the editor.
+      _option: Style options (unused).
+      _index: Model index (unused).
+
+    Returns:
+      Configured ``QLineEdit`` with objectName ``scenes_inline_editor``.
+    """
+    tmp_editor = QtWidgets.QLineEdit(parent)
+    tmp_editor.setObjectName("scenes_inline_editor")
+    tmp_editor.setFrame(False)
+    return tmp_editor
 
   def updateEditorGeometry(
       self,
@@ -541,14 +984,14 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       option: QtWidgets.QStyleOptionViewItem,
       _index: QtCore.QModelIndex,
   ) -> None:
-    """Constrains the inline rename editor to the row's text area.
+    """Constrains the inline rename editor to the card's title line.
 
     Args:
       editor: Line edit widget created by Qt.
       option: Style options for the row.
       _index: Model index (unused).
     """
-    editor.setGeometry(self.text_rect(option.rect))
+    editor.setGeometry(self.editor_rect(option.rect))
 
 
 class _ScenesListView(QtWidgets.QListView):
