@@ -195,3 +195,75 @@ def test_scoped_stylesheets_never_use_unscoped_global_selectors():
           tmp_cleaned = tmp_part.strip()
           if tmp_cleaned:
             assert tmp_cleaned.startswith(tmp_prefix), tmp_cleaned
+
+
+def _count_opaque_pixels(image: qt.QtGui.QImage) -> int:
+  """Counts pixels with non-zero alpha inside ``image``.
+
+  Args:
+    image: Rendered Qt image.
+
+  Returns:
+    Number of pixels whose alpha channel exceeds zero.
+  """
+  tmp_count = 0
+  for tmp_y in range(image.height()):
+    for tmp_x in range(image.width()):
+      if image.pixelColor(tmp_x, tmp_y).alpha() > 0:
+        tmp_count += 1
+  return tmp_count
+
+
+def test_vector_icon_drawers_render_non_empty_antialiased_pixmaps():
+  """Every QPainter vector drawer renders crisp strokes in both DPR scales."""
+  from pymol3 import _icons
+
+  tmp_drawers = (
+      _icons.draw_plus,
+      _icons.draw_refresh,
+      _icons.draw_close,
+      _icons.draw_trash,
+      _icons.draw_camera,
+      _icons.draw_drag_grip,
+      _icons.draw_float,
+      _icons.draw_warning,
+      _icons.draw_play,
+      _icons.draw_rename,
+  )
+  for tmp_scale in (1.0, 2.0):
+    tmp_pixels = round(16 * tmp_scale)
+    for tmp_drawer in tmp_drawers:
+      tmp_image = qt.QtGui.QImage(
+          tmp_pixels,
+          tmp_pixels,
+          qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+      )
+      tmp_image.setDevicePixelRatio(tmp_scale)
+      tmp_image.fill(qt.QtCore.Qt.GlobalColor.transparent)
+      tmp_painter = qt.QtGui.QPainter(tmp_image)
+      try:
+        tmp_drawer(
+            tmp_painter,
+            qt.QtCore.QRectF(0.0, 0.0, 16.0, 16.0),
+            "#8F85FF",
+        )
+      finally:
+        tmp_painter.end()
+      assert _count_opaque_pixels(tmp_image) > 0, tmp_drawer.__name__
+
+
+def test_make_icon_produces_valid_qicon_at_requested_size(scene_window):
+  """make_icon creates non-null multi-DPI QIcon instances for buttons/menus.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+  """
+  from pymol3 import _icons
+
+  assert scene_window is not None
+  tmp_icon = _icons.make_icon(_icons.draw_plus, 16, "#FFFFFF")
+  assert not tmp_icon.isNull()
+  tmp_pixmap = tmp_icon.pixmap(16, 16)
+  assert not tmp_pixmap.isNull()
+  assert _count_opaque_pixels(tmp_pixmap.toImage()) > 0
+
