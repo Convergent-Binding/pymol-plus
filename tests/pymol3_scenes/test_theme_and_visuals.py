@@ -1083,3 +1083,150 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
       )
   )
   assert tmp_calls == []
+
+
+def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
+  """Toolbar CTAs match heights and align horizontally with scene cards.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
+  tmp_widget = tmp_dock.widget()
+  tmp_title_bar = tmp_dock.titleBarWidget()
+  tmp_delegate = tmp_widget.list_view.itemDelegate()
+
+  assert tmp_dock.minimumWidth() == 268
+  assert tmp_title_bar.height() == 36
+  for tmp_width in (268, 292, 420):
+    tmp_dock.show()
+    tmp_dock.resize(tmp_width, 460)
+    qt.QtWidgets.QApplication.processEvents()
+    assert tmp_widget.add_button.height() == 30
+    assert tmp_widget.update_button.height() == 30
+    assert tmp_widget.add_button.geometry().left() == 10
+    tmp_row_rectangle = qt.QtCore.QRect(
+        0, 0, tmp_widget.list_view.viewport().width(), 76
+    )
+    assert tmp_delegate.card_rect(tmp_row_rectangle).left() == 10
+
+
+def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
+    scene_window,
+):
+  """Cards expand cleanly for large fonts and paint #9B0034 across all DPRs.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+  """
+  from pymol3 import _scenes_panel
+  from pymol3 import _theme
+
+  assert scene_window is not None
+  tmp_model = _scenes_panel._ScenesListModel()
+  tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#9B0034"))
+  tmp_model.set_entries(
+      [
+          _scenes_panel._SceneEntry(
+              name="Binding Pocket Alpha",
+              pixmap=tmp_pixmap,
+              message="Detailed overview",
+          )
+      ],
+      current_name="Binding Pocket Alpha",
+  )
+  tmp_delegate = _scenes_panel._SceneItemDelegate()
+  tmp_delegate.set_palette(_theme.DARK_PALETTE)
+
+  tmp_large_option = qt.QtWidgets.QStyleOptionViewItem()
+  tmp_large_font = qt.QtGui.QFont()
+  tmp_large_font.setPointSize(16)
+  tmp_large_option.font = tmp_large_font
+  tmp_large_option.fontMetrics = qt.QtGui.QFontMetrics(tmp_large_font)
+  tmp_large_hint = tmp_delegate.sizeHint(
+      tmp_large_option, tmp_model.index(0, 0)
+  )
+  assert tmp_large_hint.height() > _scenes_panel.ROW_HEIGHT
+
+  for tmp_scale in (1.0, 1.25, 1.5, 1.75, 2.0, 3.0):
+    for tmp_width in (220, 268, 360):
+      tmp_canvas = qt.QtGui.QImage(
+          round(tmp_width * tmp_scale),
+          round(_scenes_panel.ROW_HEIGHT * tmp_scale),
+          qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+      )
+      tmp_canvas.setDevicePixelRatio(tmp_scale)
+      tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+      tmp_option = qt.QtWidgets.QStyleOptionViewItem()
+      tmp_option.rect = qt.QtCore.QRect(
+          0, 0, tmp_width, _scenes_panel.ROW_HEIGHT
+      )
+      tmp_option.state = qt.QtWidgets.QStyle.StateFlag.State_Enabled
+      tmp_painter = qt.QtGui.QPainter(tmp_canvas)
+      try:
+        tmp_delegate.paint(tmp_painter, tmp_option, tmp_model.index(0, 0))
+      finally:
+        tmp_painter.end()
+      assert _count_opaque_pixels(tmp_canvas) > 0
+
+  tmp_delegate.set_editing_row(0)
+  tmp_edit_canvas = qt.QtGui.QImage(
+      268,
+      _scenes_panel.ROW_HEIGHT,
+      qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+  )
+  tmp_edit_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+  tmp_edit_option = qt.QtWidgets.QStyleOptionViewItem()
+  tmp_edit_option.rect = qt.QtCore.QRect(0, 0, 268, _scenes_panel.ROW_HEIGHT)
+  tmp_edit_option.state = (
+      qt.QtWidgets.QStyle.StateFlag.State_Enabled
+      | qt.QtWidgets.QStyle.StateFlag.State_Selected
+  )
+  tmp_edit_painter = qt.QtGui.QPainter(tmp_edit_canvas)
+  try:
+    tmp_delegate.paint(
+        tmp_edit_painter, tmp_edit_option, tmp_model.index(0, 0)
+    )
+  finally:
+    tmp_edit_painter.end()
+  tmp_title_probe = tmp_delegate.editor_rect(tmp_edit_option.rect).adjusted(
+      4, 4, -4, -4
+  )
+  tmp_text_color = qt.QtGui.QColor(_theme.DARK_PALETTE.text_primary)
+  assert not any(
+      tmp_edit_canvas.pixelColor(tmp_x, tmp_y) == tmp_text_color
+      for tmp_x in range(tmp_title_probe.left(), tmp_title_probe.right())
+      for tmp_y in range(tmp_title_probe.top(), tmp_title_probe.bottom())
+  )
+
+
+def test_change_event_clears_thumbnail_cache_on_font_or_dpr_change(
+    scene_window,
+):
+  """Font or display scale changes flush scaled thumbnail cache cleanly.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  from pymol3 import _scenes_panel
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_delegate = tmp_widget.list_view.itemDelegate()
+  tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#9B0034"))
+  tmp_delegate._scaled_thumbnail(tmp_pixmap, qt.QtCore.QSize(96, 54), 2.0)
+  assert len(tmp_delegate._scaled_cache) == 1
+
+  tmp_event = qt.QtCore.QEvent(qt.QtCore.QEvent.Type.FontChange)
+  qt.QtWidgets.QApplication.sendEvent(tmp_widget, tmp_event)
+  assert len(tmp_delegate._scaled_cache) == 0

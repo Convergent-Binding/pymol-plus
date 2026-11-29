@@ -63,6 +63,83 @@ PIXMAP_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 1
 IS_CURRENT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 2
 """Model role returning True when the row represents the current scene."""
 
+
+def _painter_device_scale(painter: QtGui.QPainter) -> float:
+  """Returns the active device pixel ratio of ``painter``'s device.
+
+  Args:
+    painter: Active Qt painter.
+
+  Returns:
+    Positive physical pixel ratio (at least 1.0).
+  """
+  tmp_device = painter.device()
+  if tmp_device is not None and hasattr(tmp_device, "devicePixelRatioF"):
+    return max(1.0, float(tmp_device.devicePixelRatioF()))
+  return 1.0
+
+
+def _snap_to_device(value: float, device_scale: float) -> float:
+  """Snaps a logical coordinate cleanly to the nearest physical pixel edge.
+
+  Args:
+    value: Logical coordinate or dimension.
+    device_scale: Active physical pixel ratio.
+
+  Returns:
+    Aligned coordinate in logical units.
+  """
+  tmp_scale = max(1.0, float(device_scale))
+  return round(value * tmp_scale) / tmp_scale
+
+
+def _aligned_stroke_width(logical_width: float, device_scale: float) -> float:
+  """Snaps a stroke thickness to whole physical device pixels.
+
+  Args:
+    logical_width: Desired stroke thickness in logical pixels.
+    device_scale: Active physical pixel ratio.
+
+  Returns:
+    Aligned stroke thickness in logical units (at least 1 physical pixel).
+  """
+  tmp_scale = max(1.0, float(device_scale))
+  return max(1.0, round(logical_width * tmp_scale)) / tmp_scale
+
+
+def _aligned_stroke_rect(
+    rectangle: QtCore.QRect,
+    stroke_width: float,
+    device_scale: float,
+) -> QtCore.QRectF:
+  """Snaps a stroked rectangle to device pixel centers for crisp outlines.
+
+  Args:
+    rectangle: Target logical rectangle.
+    stroke_width: Snapped logical stroke width.
+    device_scale: Active physical pixel ratio.
+
+  Returns:
+    Adjusted ``QRectF`` whose outer stroke aligns to whole device pixels.
+  """
+  tmp_inset = stroke_width / 2.0
+  tmp_left = _snap_to_device(float(rectangle.left()), device_scale) + tmp_inset
+  tmp_top = _snap_to_device(float(rectangle.top()), device_scale) + tmp_inset
+  tmp_right = (
+      _snap_to_device(float(rectangle.left() + rectangle.width()), device_scale)
+      - tmp_inset
+  )
+  tmp_bottom = (
+      _snap_to_device(float(rectangle.top() + rectangle.height()), device_scale)
+      - tmp_inset
+  )
+  return QtCore.QRectF(
+      tmp_left,
+      tmp_top,
+      max(1.0, tmp_right - tmp_left),
+      max(1.0, tmp_bottom - tmp_top),
+  )
+
 SCENE_ROW_MIME = "application/x-pymol3-scene-row"
 """MIME type carrying the dragged scene row index during reordering."""
 
@@ -470,36 +547,74 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """
     self._dragged_row = row
 
-  def sizeHint(
-      self,
-      _option: QtWidgets.QStyleOptionViewItem,
-      _index: QtCore.QModelIndex,
-  ) -> QtCore.QSize:
-    """Returns a fixed card slot height suitable for 16:9 thumbnails.
+  def clear_cache(self) -> None:
+    """Clears cached HiDPI scaled thumbnails after DPR or palette updates."""
+    self._scaled_cache.clear()
+
+  def _card_fonts(
+      self, base_font: QtGui.QFont
+  ) -> tuple[QtGui.QFont, QtGui.QFont]:
+    """Builds matched title and metadata fonts scaling with ``base_font``.
+
+    Keeps exact ``13 px`` / ``11 px`` metrics at standard desktop font sizes and
+    scales proportionally for larger accessibility fonts.
 
     Args:
-      _option: Style option (unused).
+      base_font: View option font.
+
+    Returns:
+      Tuple of ``(title_font, metadata_font)``.
+    """
+    tmp_base_height = QtGui.QFontMetrics(base_font).height()
+    tmp_title_size = (
+        13 if tmp_base_height <= 19 else max(13, tmp_base_height - 4)
+    )
+    tmp_meta_size = max(11, round(tmp_title_size * 0.85))
+    tmp_title_font = QtGui.QFont(base_font)
+    tmp_title_font.setPixelSize(tmp_title_size)
+    tmp_meta_font = QtGui.QFont(base_font)
+    tmp_meta_font.setPixelSize(tmp_meta_size)
+    tmp_meta_font.setWeight(QtGui.QFont.Weight.Normal)
+    return tmp_title_font, tmp_meta_font
+
+  def sizeHint(
+      self,
+      option: QtWidgets.QStyleOptionViewItem,
+      _index: QtCore.QModelIndex,
+  ) -> QtCore.QSize:
+    """Returns a card slot size expanding smoothly for larger system fonts.
+
+    Args:
+      option: Style options carrying the active view font.
       _index: Model index (unused).
 
     Returns:
-      Size hint with ``ROW_HEIGHT`` height.
+      Preferred card slot size at least ``268 x ROW_HEIGHT``.
     """
-    return QtCore.QSize(240, ROW_HEIGHT)
+    tmp_title_font, tmp_meta_font = self._card_fonts(option.font)
+    tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
+    tmp_text_height = (
+        QtGui.QFontMetrics(tmp_title_font).height()
+        + 3
+        + QtGui.QFontMetrics(tmp_meta_font).height()
+    )
+    tmp_height = max(ROW_HEIGHT, tmp_text_height + 28)
+    return QtCore.QSize(268, tmp_height)
 
   def card_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the inner rounded card bounding box inside a list row slot.
+    """Computes the inner rounded card bounding box aligned to the 10 px grid.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Card rectangle inset horizontally by 8 px and vertically by 4 px.
+      Card rectangle inset horizontally by 10 px and vertically by 4 px.
     """
     return QtCore.QRect(
-        row_rect.left() + 8,
+        row_rect.left() + 10,
         row_rect.top() + 4,
-        max(120, row_rect.width() - 16),
-        max(44, row_rect.height() - 8),
+        max(0, row_rect.width() - 20),
+        max(0, row_rect.height() - 8),
     )
 
   def _grip_rect(self, card: QtCore.QRect) -> QtCore.QRect:
@@ -602,8 +717,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
-        tmp_card.top() + 10,
-        max(60, tmp_right - tmp_left),
+        tmp_card.top() + 8,
+        max(0, tmp_right - tmp_left),
         EDITOR_HEIGHT,
     )
 
@@ -655,6 +770,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       selected: bool,
       current: bool,
       hovered: bool,
+      device_scale: float,
   ) -> None:
     """Paints the card container, border state, and active indicator bar.
 
@@ -664,39 +780,45 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       selected: Whether the row holds Qt selection focus.
       current: Whether the row represents PyMOL's active scene.
       hovered: Whether the pointer is currently over the row.
+      device_scale: Active physical pixel ratio for crisp border snapping.
     """
     if current:
       tmp_fill = self._color("accent_subtle")
       tmp_border = self._color("accent" if selected else "accent_border")
-      tmp_border_width = 1.6 if selected else 1.4
+      tmp_stroke = _aligned_stroke_width(
+          1.5 if selected else 1.25, device_scale
+      )
     elif selected:
       tmp_fill = self._color("surface_card_hover")
       tmp_border = self._color("focus_ring")
-      tmp_border_width = 1.5
+      tmp_stroke = _aligned_stroke_width(1.5, device_scale)
     elif hovered:
       tmp_fill = self._color("surface_card_hover")
       tmp_border = self._color("border_strong")
-      tmp_border_width = 1.0
+      tmp_stroke = _aligned_stroke_width(1.0, device_scale)
     else:
       tmp_fill = self._color("surface_card")
       tmp_border = self._color("border_subtle")
-      tmp_border_width = 1.0
+      tmp_stroke = _aligned_stroke_width(1.0, device_scale)
 
-    tmp_card_float = QtCore.QRectF(card).adjusted(0.5, 0.5, -0.5, -0.5)
-    painter.setPen(QtGui.QPen(tmp_border, tmp_border_width))
+    tmp_card_float = _aligned_stroke_rect(card, tmp_stroke, device_scale)
+    painter.setPen(QtGui.QPen(tmp_border, tmp_stroke))
     painter.setBrush(tmp_fill)
     painter.drawRoundedRect(tmp_card_float, CARD_RADIUS, CARD_RADIUS)
 
     if current:
+      tmp_bar_left = _snap_to_device(card.left() + 3.0, device_scale)
+      tmp_bar_top = _snap_to_device(card.top() + 12.0, device_scale)
+      tmp_bar_width = _aligned_stroke_width(3.0, device_scale)
+      tmp_bar_height = _snap_to_device(
+          max(8.0, float(card.height() - 24)), device_scale
+      )
       tmp_bar = QtCore.QRectF(
-          card.left() + 3.0,
-          card.top() + 10.0,
-          2.5,
-          max(8.0, float(card.height() - 20)),
+          tmp_bar_left, tmp_bar_top, tmp_bar_width, tmp_bar_height
       )
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
       painter.setBrush(self._color("accent"))
-      painter.drawRoundedRect(tmp_bar, 1.25, 1.25)
+      painter.drawRoundedRect(tmp_bar, 1.5, 1.5)
 
     if hovered or selected:
       _icons.draw_drag_grip(
@@ -720,13 +842,17 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       pixmap: Cached ``QPixmap`` or None.
       device_scale: Active painter device pixel ratio.
     """
-    tmp_thumb_float = QtCore.QRectF(thumb_rect).adjusted(0.5, 0.5, -0.5, -0.5)
+    tmp_stroke = _aligned_stroke_width(1.0, device_scale)
+    tmp_thumb_float = _aligned_stroke_rect(
+        thumb_rect, tmp_stroke, device_scale
+    )
     tmp_clip = QtGui.QPainterPath()
     tmp_clip.addRoundedRect(
         tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
     )
 
     painter.save()
+    painter.setRenderHint(QtGui.QPainter.RenderHint.SmoothPixmapTransform, True)
     painter.setClipPath(tmp_clip)
     if isinstance(pixmap, QtGui.QPixmap) and not pixmap.isNull():
       painter.fillRect(thumb_rect, self._color("surface_well"))
@@ -740,26 +866,34 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       )
       tmp_logical_width = tmp_scaled.width() / tmp_scaled_scale
       tmp_logical_height = tmp_scaled.height() / tmp_scaled_scale
-      tmp_draw_left = thumb_rect.left() + round(
-          (thumb_rect.width() - tmp_logical_width) / 2.0
+      tmp_draw_left = _snap_to_device(
+          thumb_rect.left() + (thumb_rect.width() - tmp_logical_width) / 2.0,
+          device_scale,
       )
-      tmp_draw_top = thumb_rect.top() + round(
-          (thumb_rect.height() - tmp_logical_height) / 2.0
+      tmp_draw_top = _snap_to_device(
+          thumb_rect.top() + (thumb_rect.height() - tmp_logical_height) / 2.0,
+          device_scale,
       )
-      painter.drawPixmap(tmp_draw_left, tmp_draw_top, tmp_scaled)
+      painter.drawPixmap(
+          QtCore.QPointF(tmp_draw_left, tmp_draw_top), tmp_scaled
+      )
     else:
       painter.fillRect(thumb_rect, self._color("surface_placeholder"))
       tmp_icon_side = 22.0
       tmp_icon_rect = QtCore.QRectF(
-          thumb_rect.center().x() - tmp_icon_side / 2.0,
-          thumb_rect.center().y() - tmp_icon_side / 2.0,
+          _snap_to_device(
+              thumb_rect.center().x() - tmp_icon_side / 2.0, device_scale
+          ),
+          _snap_to_device(
+              thumb_rect.center().y() - tmp_icon_side / 2.0, device_scale
+          ),
           tmp_icon_side,
           tmp_icon_side,
       )
       _icons.draw_camera(painter, tmp_icon_rect, self._color("text_muted"))
     painter.restore()
 
-    painter.setPen(QtGui.QPen(self._color("border_thumbnail"), 1.0))
+    painter.setPen(QtGui.QPen(self._color("border_thumbnail"), tmp_stroke))
     painter.setBrush(QtCore.Qt.BrushStyle.NoBrush)
     painter.drawRoundedRect(
         tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
@@ -775,6 +909,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       message: str,
       current: bool,
       show_actions: bool,
+      editing: bool,
   ) -> None:
     """Paints the primary scene title, Active badge, and secondary metadata.
 
@@ -787,6 +922,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       message: Optional scene message.
       current: Whether this scene is currently active in PyMOL.
       show_actions: Whether trailing action buttons occupy the right edge.
+      editing: True while the row's inline rename editor is active.
     """
     tmp_card = self.card_rect(row_rect)
     tmp_base_area = self.text_rect(row_rect)
@@ -801,40 +937,58 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     if tmp_content_width <= 4:
       return
 
-    tmp_title_font = QtGui.QFont(base_font)
-    tmp_title_font.setPixelSize(13)
+    tmp_title_font, tmp_meta_font = self._card_fonts(base_font)
     tmp_title_font.setWeight(
         QtGui.QFont.Weight.DemiBold
         if current
         else QtGui.QFont.Weight.Medium
     )
     tmp_title_metrics = QtGui.QFontMetrics(tmp_title_font)
+    tmp_meta_metrics = QtGui.QFontMetrics(tmp_meta_font)
+    tmp_title_height = tmp_title_metrics.height()
+    tmp_meta_height = tmp_meta_metrics.height()
+    tmp_line_gap = 3
+    tmp_text_total = tmp_title_height + tmp_line_gap + tmp_meta_height
+    tmp_block_top = tmp_card.top() + max(
+        6,
+        (tmp_card.height() - tmp_text_total) // 2,
+    )
 
     tmp_title_width = tmp_content_width
     tmp_badge_width = 0
-    if current and not show_actions and tmp_content_width >= 104:
+    if (
+        current
+        and not show_actions
+        and not editing
+        and tmp_content_width >= 104
+    ):
       tmp_badge_width = 44
       tmp_title_width = tmp_content_width - tmp_badge_width - 6
 
     tmp_title_rect = QtCore.QRect(
-        tmp_base_area.left(), tmp_base_area.top() + 3, tmp_title_width, 20
+        tmp_base_area.left(), tmp_block_top, tmp_title_width, tmp_title_height
     )
-    painter.setFont(tmp_title_font)
-    painter.setPen(self._color("text_primary"))
-    tmp_elided_name = tmp_title_metrics.elidedText(
-        name, QtCore.Qt.TextElideMode.ElideRight, tmp_title_rect.width()
-    )
-    painter.drawText(
-        tmp_title_rect,
-        QtCore.Qt.AlignmentFlag.AlignVCenter
-        | QtCore.Qt.AlignmentFlag.AlignLeft,
-        tmp_elided_name,
-    )
+    if not editing:
+      painter.setFont(tmp_title_font)
+      painter.setPen(self._color("text_primary"))
+      tmp_elided_name = tmp_title_metrics.elidedText(
+          name, QtCore.Qt.TextElideMode.ElideRight, tmp_title_rect.width()
+      )
+      painter.drawText(
+          tmp_title_rect,
+          QtCore.Qt.AlignmentFlag.AlignVCenter
+          | QtCore.Qt.AlignmentFlag.AlignLeft,
+          tmp_elided_name,
+      )
 
     if tmp_badge_width > 0:
+      tmp_badge_top = (
+          float(tmp_title_rect.top())
+          + max(0.0, float(tmp_title_height - 16)) / 2.0
+      )
       tmp_badge_rect = QtCore.QRectF(
           float(tmp_base_area.left() + tmp_content_width - tmp_badge_width),
-          float(tmp_title_rect.top() + 2),
+          tmp_badge_top,
           float(tmp_badge_width),
           16.0,
       )
@@ -845,7 +999,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       tmp_badge_font.setPixelSize(10)
       tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
       painter.setFont(tmp_badge_font)
-      painter.setPen(self._color("accent"))
+      painter.setPen(self._color("accent_text"))
       painter.drawText(
           tmp_badge_rect, QtCore.Qt.AlignmentFlag.AlignCenter, "Active"
       )
@@ -858,19 +1012,15 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     else:
       tmp_meta_text = f"Scene #{row_index + 1}"
 
-    tmp_meta_font = QtGui.QFont(base_font)
-    tmp_meta_font.setPixelSize(11)
-    tmp_meta_font.setWeight(QtGui.QFont.Weight.Normal)
-    tmp_meta_metrics = QtGui.QFontMetrics(tmp_meta_font)
     tmp_meta_rect = QtCore.QRect(
         tmp_base_area.left(),
-        tmp_title_rect.bottom() + 4,
+        tmp_title_rect.bottom() + tmp_line_gap,
         tmp_content_width,
-        18,
+        tmp_meta_height,
     )
     painter.setFont(tmp_meta_font)
     painter.setPen(
-        self._color("accent" if current else "text_secondary")
+        self._color("accent_text" if current else "text_secondary")
     )
     painter.drawText(
         tmp_meta_rect,
@@ -888,6 +1038,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       painter: QtGui.QPainter,
       row_rect: QtCore.QRect,
       row_index: int,
+      device_scale: float,
   ) -> None:
     """Paints per-row Update and Delete icon buttons when hovered or selected.
 
@@ -895,16 +1046,22 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       painter: Active Qt painter.
       row_rect: Outer row slot rectangle.
       row_index: Zero-based row index being painted.
+      device_scale: Active physical pixel ratio for crisp button borders.
     """
     tmp_update_rect = self.update_button_rect(row_rect)
     tmp_delete_rect = self.delete_button_rect(row_rect)
     tmp_hovered = self._hovered_row == row_index
+    tmp_stroke = _aligned_stroke_width(1.0, device_scale)
 
     tmp_update_hovered = tmp_hovered and self._hovered_action == "update"
     if tmp_update_hovered:
-      painter.setPen(QtGui.QPen(self._color("border_strong"), 1.0))
+      painter.setPen(QtGui.QPen(self._color("border_strong"), tmp_stroke))
       painter.setBrush(self._color("surface_card"))
-      painter.drawRoundedRect(QtCore.QRectF(tmp_update_rect), 6.0, 6.0)
+      painter.drawRoundedRect(
+          _aligned_stroke_rect(tmp_update_rect, tmp_stroke, device_scale),
+          6.0,
+          6.0,
+      )
     _icons.draw_refresh(
         painter,
         QtCore.QRectF(tmp_update_rect).adjusted(4.0, 4.0, -4.0, -4.0),
@@ -948,17 +1105,11 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_hovered = self._hovered_row == tmp_row_index
     tmp_editing = tmp_row_index == self._editing_row
     tmp_show_actions = (tmp_hovered or tmp_selected) and not tmp_editing
+    tmp_scale = _painter_device_scale(painter)
 
     tmp_card = self.card_rect(option.rect)
     self._paint_card_surface(
-        painter, tmp_card, tmp_selected, tmp_current, tmp_hovered
-    )
-
-    tmp_device = painter.device()
-    tmp_scale = (
-        float(tmp_device.devicePixelRatioF())
-        if tmp_device is not None and hasattr(tmp_device, "devicePixelRatioF")
-        else 1.0
+        painter, tmp_card, tmp_selected, tmp_current, tmp_hovered, tmp_scale
     )
     self._paint_thumbnail(
         painter,
@@ -979,10 +1130,13 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         tmp_message,
         tmp_current,
         tmp_show_actions,
+        tmp_editing,
     )
 
     if tmp_show_actions:
-      self._paint_action_buttons(painter, option.rect, tmp_row_index)
+      self._paint_action_buttons(
+          painter, option.rect, tmp_row_index, tmp_scale
+      )
     painter.restore()
 
   def createEditor(
@@ -1090,10 +1244,16 @@ class _ScenesListView(QtWidgets.QListView):
   def _sync_viewport_palette(self) -> None:
     """Applies panel background roles directly to view and viewport palettes."""
     tmp_background = _theme.parse_color(self._palette.surface_panel)
+    tmp_highlight = _theme.parse_color(self._palette.accent)
+    tmp_highlighted_text = _theme.parse_color(self._palette.text_on_accent)
     for tmp_widget in (self, self.viewport()):
       tmp_qt_palette = tmp_widget.palette()
       tmp_qt_palette.setColor(QtGui.QPalette.ColorRole.Base, tmp_background)
       tmp_qt_palette.setColor(QtGui.QPalette.ColorRole.Window, tmp_background)
+      tmp_qt_palette.setColor(QtGui.QPalette.ColorRole.Highlight, tmp_highlight)
+      tmp_qt_palette.setColor(
+          QtGui.QPalette.ColorRole.HighlightedText, tmp_highlighted_text
+      )
       tmp_widget.setPalette(tmp_qt_palette)
 
   def apply_palette(self, palette: _theme.ThemePalette) -> None:
@@ -1631,22 +1791,30 @@ class _ScenesListView(QtWidgets.QListView):
       tmp_line_y = float(
           self.visualRect(tmp_model.index(self._drop_slot, 0)).top()
       )
-    tmp_left_x = 12.0
-    tmp_right_x = max(tmp_left_x + 16.0, float(self.viewport().width() - 12))
     tmp_painter = QtGui.QPainter(self.viewport())
     try:
       tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+      tmp_scale = _painter_device_scale(tmp_painter)
+      tmp_left_x = _snap_to_device(14.0, tmp_scale)
+      tmp_right_x = max(
+          tmp_left_x + 16.0,
+          _snap_to_device(float(self.viewport().width() - 14), tmp_scale),
+      )
+      tmp_snapped_y = _snap_to_device(tmp_line_y, tmp_scale)
       tmp_accent = _theme.parse_color(self._palette.accent)
-      tmp_painter.setPen(QtGui.QPen(tmp_accent, 2.0))
+      tmp_stroke = _aligned_stroke_width(2.0, tmp_scale)
+      tmp_painter.setPen(QtGui.QPen(tmp_accent, tmp_stroke))
       tmp_painter.drawLine(
-          QtCore.QPointF(tmp_left_x, tmp_line_y),
-          QtCore.QPointF(tmp_right_x, tmp_line_y),
+          QtCore.QPointF(tmp_left_x, tmp_snapped_y),
+          QtCore.QPointF(tmp_right_x, tmp_snapped_y),
       )
       tmp_painter.setPen(QtCore.Qt.PenStyle.NoPen)
       tmp_painter.setBrush(tmp_accent)
-      tmp_painter.drawEllipse(QtCore.QPointF(tmp_left_x, tmp_line_y), 3.0, 3.0)
       tmp_painter.drawEllipse(
-          QtCore.QPointF(tmp_right_x, tmp_line_y), 3.0, 3.0
+          QtCore.QPointF(tmp_left_x, tmp_snapped_y), 3.0, 3.0
+      )
+      tmp_painter.drawEllipse(
+          QtCore.QPointF(tmp_right_x, tmp_snapped_y), 3.0, 3.0
       )
     finally:
       tmp_painter.end()
@@ -1693,7 +1861,7 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     self.setFixedHeight(36)
 
     tmp_layout = QtWidgets.QHBoxLayout(self)
-    tmp_layout.setContentsMargins(12, 0, 8, 0)
+    tmp_layout.setContentsMargins(10, 0, 10, 0)
     tmp_layout.setSpacing(6)
 
     self.title_label = QtWidgets.QLabel(title, self)
@@ -1756,6 +1924,59 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     )
 
 
+class _VectorIconWidget(QtWidgets.QWidget):
+  """Resolution-independent widget painting a vector icon at native DPR."""
+
+  def __init__(
+      self,
+      drawer: _icons.IconDrawer,
+      size: int,
+      color: str,
+      parent: QtWidgets.QWidget | None = None,
+  ) -> None:
+    """Initializes a fixed-size widget displaying ``drawer``.
+
+    Args:
+      drawer: Vector drawing callback from ``pymol3._icons``.
+      size: Logical square size in pixels.
+      color: Initial semantic color string.
+      parent: Optional Qt parent widget.
+    """
+    super().__init__(parent)
+    self._drawer = drawer
+    """Vector drawing callback."""
+    self._color = color
+    """Current color string passed to ``drawer``."""
+    self.setFixedSize(size, size)
+
+  def set_color(self, color: str) -> None:
+    """Updates the icon color and schedules a repaint.
+
+    Args:
+      color: New semantic color string.
+    """
+    if self._color == color:
+      return
+    self._color = color
+    self.update()
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints the vector icon centered inside this widget's bounds.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    tmp_painter = QtGui.QPainter(self)
+    try:
+      self._drawer(
+          tmp_painter,
+          QtCore.QRectF(0.0, 0.0, float(self.width()), float(self.height())),
+          self._color,
+      )
+    finally:
+      tmp_painter.end()
+
+
 class _EmptyBadgeWidget(QtWidgets.QWidget):
   """Circular vector icon badge anchored above the panel's empty-state copy."""
 
@@ -1788,16 +2009,20 @@ class _EmptyBadgeWidget(QtWidgets.QWidget):
     tmp_painter = QtGui.QPainter(self)
     try:
       tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
-      tmp_bounds = QtCore.QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
+      tmp_scale = _painter_device_scale(tmp_painter)
+      tmp_stroke = _aligned_stroke_width(1.0, tmp_scale)
+      tmp_bounds = _aligned_stroke_rect(self.rect(), tmp_stroke, tmp_scale)
       tmp_painter.setPen(
-          QtGui.QPen(_theme.parse_color(self._palette.accent_border), 1.0)
+          QtGui.QPen(
+              _theme.parse_color(self._palette.accent_border), tmp_stroke
+          )
       )
       tmp_painter.setBrush(_theme.parse_color(self._palette.accent_subtle))
       tmp_painter.drawEllipse(tmp_bounds)
       _icons.draw_camera(
           tmp_painter,
           QtCore.QRectF(12.0, 12.0, 24.0, 24.0),
-          self._palette.accent,
+          self._palette.accent_text,
       )
     finally:
       tmp_painter.end()
@@ -1821,6 +2046,8 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     """Owning dock widget receiving scoped QSS once attached."""
     self._title_bar: _ScenesDockTitleBar | None = None
     """Custom dock header widget updated with count and theme changes."""
+    self._applying_theme = False
+    """Guard preventing recursive ``changeEvent`` theme re-application."""
 
     tmp_layout = QtWidgets.QVBoxLayout(self)
     tmp_layout.setContentsMargins(0, 0, 0, 0)
@@ -1836,6 +2063,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.add_button = QtWidgets.QPushButton("New Scene", self)
     """Button creating a new numbered scene from the current view."""
     self.add_button.setObjectName("scenes_add_button")
+    self.add_button.setFixedHeight(30)
     self.add_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.add_button.setIconSize(QtCore.QSize(14, 14))
     self.add_button.setToolTip("Save current view as a new scene (Ctrl+F1)")
@@ -1844,6 +2072,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.update_button = QtWidgets.QPushButton("Update", self)
     """Button storing the current screen into the selected scene."""
     self.update_button.setObjectName("scenes_update_button")
+    self.update_button.setFixedHeight(30)
     self.update_button.setEnabled(False)
     self.update_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.update_button.setIconSize(QtCore.QSize(14, 14))
@@ -1858,11 +2087,12 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     tmp_notice_layout.setContentsMargins(10, 8, 8, 8)
     tmp_notice_layout.setSpacing(6)
 
-    self._notice_icon_label = QtWidgets.QLabel(self.notice_banner)
-    """Warning glyph label displayed inside the notice banner."""
-    self._notice_icon_label.setFixedSize(16, 16)
+    self._notice_icon_widget = _VectorIconWidget(
+        _icons.draw_warning, 16, self._palette.danger, self.notice_banner
+    )
+    """Resolution-independent warning glyph inside the notice banner."""
     tmp_notice_layout.addWidget(
-        self._notice_icon_label, 0, QtCore.Qt.AlignmentFlag.AlignTop
+        self._notice_icon_widget, 0, QtCore.Qt.AlignmentFlag.AlignTop
     )
 
     self.notice_label = QtWidgets.QLabel(self.notice_banner)
@@ -1928,6 +2158,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     )
     """Primary empty-state CTA button creating the first scene."""
     self.empty_cta_button.setObjectName("scenes_empty_cta")
+    self.empty_cta_button.setFixedHeight(32)
     self.empty_cta_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.empty_cta_button.setIconSize(QtCore.QSize(14, 14))
     self.empty_cta_button.clicked.connect(self.add_button.click)
@@ -1960,9 +2191,9 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     """Suggests a comfortable docked width for 16:9 scene cards.
 
     Returns:
-      Preferred size of ``276 x 460``.
+      Preferred size of ``292 x 480``.
     """
-    return QtCore.QSize(276, 460)
+    return QtCore.QSize(292, 480)
 
   def attach_dock_widget(
       self,
@@ -1988,6 +2219,22 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     if self._title_bar is not None:
       self._title_bar.set_count(count)
 
+  def _sync_panel_palette_roles(self, palette: _theme.ThemePalette) -> None:
+    """Aligns Qt palette highlight roles with the ``#9B0034`` brand accent.
+
+    Args:
+      palette: Active dark or light theme palette.
+    """
+    tmp_qt_palette = self.palette()
+    tmp_qt_palette.setColor(
+        QtGui.QPalette.ColorRole.Highlight, _theme.parse_color(palette.accent)
+    )
+    tmp_qt_palette.setColor(
+        QtGui.QPalette.ColorRole.HighlightedText,
+        _theme.parse_color(palette.text_on_accent),
+    )
+    self.setPalette(tmp_qt_palette)
+
   def apply_theme(self, scheme: str | None = None) -> None:
     """Applies dark or light tokens, vector icons, and scoped QSS live.
 
@@ -1995,37 +2242,70 @@ class ScenesPanelWidget(QtWidgets.QWidget):
       scheme: Optional explicit ``DARK``/``LIGHT`` scheme; auto-detected when
         None.
     """
-    tmp_resolved = _theme.detect_color_scheme() if scheme is None else scheme
-    tmp_palette = _theme.palette_for(tmp_resolved)
-    self._palette = tmp_palette
-    tmp_stylesheet = _theme.build_scenes_panel_stylesheet(tmp_palette)
-    if self._dock_widget is not None:
-      if self.styleSheet():
-        self.setStyleSheet("")
-      self._dock_widget.setStyleSheet(tmp_stylesheet)
-    else:
-      self.setStyleSheet(tmp_stylesheet)
-    if self._title_bar is not None:
-      self._title_bar.apply_palette(tmp_palette)
-    self._empty_badge.apply_palette(tmp_palette)
-    self.list_view.apply_palette(tmp_palette)
-    self.add_button.setIcon(
-        _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
+    if self._applying_theme:
+      return
+    self._applying_theme = True
+    try:
+      tmp_resolved = (
+          _theme.detect_color_scheme() if scheme is None else scheme
+      )
+      tmp_palette = _theme.palette_for(tmp_resolved)
+      self._palette = tmp_palette
+      self._sync_panel_palette_roles(tmp_palette)
+      tmp_stylesheet = _theme.build_scenes_panel_stylesheet(tmp_palette)
+      if self._dock_widget is not None:
+        if self.styleSheet():
+          self.setStyleSheet("")
+        self._dock_widget.setStyleSheet(tmp_stylesheet)
+      else:
+        self.setStyleSheet(tmp_stylesheet)
+      if self._title_bar is not None:
+        self._title_bar.apply_palette(tmp_palette)
+      self._empty_badge.apply_palette(tmp_palette)
+      self.list_view.apply_palette(tmp_palette)
+      self.add_button.setIcon(
+          _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
+      )
+      self.empty_cta_button.setIcon(
+          _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
+      )
+      self.update_button.setIcon(
+          _icons.make_icon(_icons.draw_refresh, 14, tmp_palette.text_primary)
+      )
+      self._notice_icon_widget.set_color(tmp_palette.danger)
+      self.notice_dismiss_button.setIcon(
+          _icons.make_icon(_icons.draw_close, 12, tmp_palette.danger)
+      )
+    finally:
+      self._applying_theme = False
+
+  def changeEvent(self, event: QtCore.QEvent) -> None:
+    """Flushes scaled caches and relayouts cards on font or DPR changes.
+
+    Args:
+      event: Qt widget change event.
+    """
+    super().changeEvent(event)
+    tmp_event_type = event.type()
+    tmp_dpr_change = getattr(
+        QtCore.QEvent.Type, "DevicePixelRatioChange", None
     )
-    self.empty_cta_button.setIcon(
-        _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
-    )
-    self.update_button.setIcon(
-        _icons.make_icon(_icons.draw_refresh, 14, tmp_palette.text_primary)
-    )
-    self._notice_icon_label.setPixmap(
-        _icons.make_icon(_icons.draw_warning, 16, tmp_palette.danger).pixmap(
-            16, 16
-        )
-    )
-    self.notice_dismiss_button.setIcon(
-        _icons.make_icon(_icons.draw_close, 12, tmp_palette.danger)
-    )
+    if tmp_event_type in (
+        QtCore.QEvent.Type.FontChange,
+        QtCore.QEvent.Type.StyleChange,
+        QtCore.QEvent.Type.PaletteChange,
+        tmp_dpr_change,
+    ) and hasattr(self, "list_view"):
+      tmp_delegate = self.list_view.itemDelegate()
+      if isinstance(tmp_delegate, _SceneItemDelegate):
+        tmp_delegate.clear_cache()
+      if tmp_event_type in (
+          QtCore.QEvent.Type.StyleChange,
+          QtCore.QEvent.Type.PaletteChange,
+      ):
+        self.apply_theme()
+      self.list_view.doItemsLayout()
+      self.list_view.viewport().update()
 
   def show_notice(self, message: str) -> None:
     """Displays an inline validation notice banner below the panel toolbar.
@@ -2425,7 +2705,7 @@ def install(window: QtWidgets.QMainWindow) -> ScenesController:
       visible=False,
   )
   tmp_dock_widget = tmp_dock_panel.dock_widget
-  tmp_dock_widget.setMinimumWidth(256)
+  tmp_dock_widget.setMinimumWidth(268)
   tmp_title_bar = _ScenesDockTitleBar(scenes.PANEL_TITLE, tmp_dock_widget)
   tmp_dock_widget.setTitleBarWidget(tmp_title_bar)
   tmp_widget.attach_dock_widget(tmp_dock_widget, tmp_title_bar)
