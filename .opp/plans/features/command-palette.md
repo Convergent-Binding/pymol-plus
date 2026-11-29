@@ -24,7 +24,7 @@
 - **The dark accent is `#d8365b`** instead of `#d6335b`, so selected radio buttons and ticked checkboxes reach 3:1 on popups.
 - **The Options window uses the system's title bar;** the one drawn on its boards is only a placeholder.
 
-### Decided after the review of the plan (2026-11-28)
+### Decided after the reviews of the plan (2026-11-28 and 2026-11-29)
 
 - **A word is a search.** The field's text is trimmed first. A single word of letters, digits and underscores is always a search; anything else is a typed command line. A search without results runs nothing.
 - **A command without arguments to ask for runs when picked,** unless it is on the confirmation list.
