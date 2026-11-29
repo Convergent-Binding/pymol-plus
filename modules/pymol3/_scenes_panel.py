@@ -42,7 +42,7 @@ THUMBNAIL_RADIUS = 6
 CARD_RADIUS = 10
 """Corner radius in pixels of each scene card."""
 
-ROW_HEIGHT = 76
+ROW_HEIGHT = 84
 """Outer height in pixels allocated to each scene card slot."""
 
 DELETE_BUTTON_SIZE = 22
@@ -51,7 +51,7 @@ DELETE_BUTTON_SIZE = 22
 ACTION_BUTTON_SIZE = 22
 """Square size in pixels of row hover action buttons."""
 
-EDITOR_HEIGHT = 26
+EDITOR_HEIGHT = 24
 """Fixed compact height in pixels of the inline scene rename editor."""
 
 MAX_SCALED_CACHE_ENTRIES = 128
@@ -593,14 +593,19 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """
     tmp_title_font, tmp_meta_font = self._card_fonts(option.font)
     tmp_title_font.setWeight(QtGui.QFont.Weight.DemiBold)
-    tmp_text_height = (
-        QtGui.QFontMetrics(tmp_title_font).height()
-        + 2
+    tmp_line1_bottom = max(
+        9 + QtGui.QFontMetrics(tmp_title_font).height(),
+        6 + EDITOR_HEIGHT,
+    )
+    tmp_content_height = (
+        tmp_line1_bottom
+        + 6
         + QtGui.QFontMetrics(tmp_meta_font).height()
         + 4
         + 16
+        + 5
     )
-    tmp_height = max(ROW_HEIGHT, tmp_text_height + 20)
+    tmp_height = max(ROW_HEIGHT, tmp_content_height + 8)
     return QtCore.QSize(320, tmp_height)
 
   def card_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
@@ -647,7 +652,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       Square action rectangle near the card's bottom-right corner.
     """
     tmp_card = self.card_rect(row_rect)
-    tmp_top = tmp_card.bottom() - ACTION_BUTTON_SIZE - 6
+    tmp_top = tmp_card.bottom() - ACTION_BUTTON_SIZE - 8
     tmp_left = tmp_card.right() - ACTION_BUTTON_SIZE - 8
     return QtCore.QRect(
         tmp_left, tmp_top, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE
@@ -700,7 +705,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """
     tmp_card = self.card_rect(row_rect)
     tmp_thumb = self.thumbnail_rect(row_rect)
-    tmp_left = tmp_thumb.right() + 10
+    tmp_left = tmp_thumb.right() + 12
     tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
@@ -720,7 +725,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     """
     tmp_card = self.card_rect(row_rect)
     tmp_thumb = self.thumbnail_rect(row_rect)
-    tmp_left = tmp_thumb.right() + 8
+    tmp_left = tmp_thumb.right() + 10
     tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
@@ -899,6 +904,56 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         tmp_thumb_float, THUMBNAIL_RADIUS, THUMBNAIL_RADIUS
     )
 
+  def _active_badge_rect(
+      self,
+      row_rect: QtCore.QRect,
+      base_font: QtGui.QFont,
+      row_index: int,
+      meta_rect: QtCore.QRect,
+      meta_right: int,
+  ) -> QtCore.QRectF:
+    """Computes the Active view pill rect centered under ``Scene #X``.
+
+    Args:
+      row_rect: Outer row slot rectangle.
+      base_font: View option font.
+      row_index: Zero-based scene order index.
+      meta_rect: Bounding rectangle of the ``Scene #X`` subtitle line.
+      meta_right: Rightmost inclusive horizontal limit for card metadata.
+
+    Returns:
+      Floating-point pill rectangle centered beneath ``Scene #X``.
+    """
+    _, tmp_meta_font = self._card_fonts(base_font)
+    tmp_scene_width = QtGui.QFontMetrics(tmp_meta_font).horizontalAdvance(
+        f"Scene #{row_index + 1}"
+    )
+    tmp_scene_center_x = float(meta_rect.left()) + tmp_scene_width / 2.0
+
+    tmp_badge_font = QtGui.QFont(base_font)
+    tmp_badge_font.setPixelSize(10)
+    tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
+    tmp_badge_metrics = QtGui.QFontMetrics(tmp_badge_font)
+    tmp_max_width = max(0, meta_right - meta_rect.left() + 1)
+    tmp_badge_width = min(
+        tmp_max_width,
+        max(60, tmp_badge_metrics.horizontalAdvance("Active view") + 10),
+    )
+    tmp_min_left = float(self.thumbnail_rect(row_rect).right() + 4)
+    tmp_max_left = max(
+        tmp_min_left, float(meta_right - tmp_badge_width + 1)
+    )
+    tmp_badge_left = min(
+        tmp_max_left,
+        max(tmp_min_left, tmp_scene_center_x - tmp_badge_width / 2.0),
+    )
+    return QtCore.QRectF(
+        tmp_badge_left,
+        float(meta_rect.bottom() + 1 + 4),
+        float(tmp_badge_width),
+        16.0,
+    )
+
   def _paint_text_content(
       self,
       painter: QtGui.QPainter,
@@ -911,7 +966,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       show_actions: bool,
       editing: bool,
   ) -> None:
-    """Paints the primary scene title, Active badge, and secondary metadata.
+    """Paints scene title, Scene #X subtitle, rename hint, and Active badge.
 
     Args:
       painter: Active Qt painter.
@@ -943,7 +998,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
 
     tmp_title_rect = QtCore.QRect(
         tmp_base_area.left(),
-        tmp_card.top() + 8,
+        tmp_card.top() + 9,
         tmp_title_width,
         tmp_title_height,
     )
@@ -957,11 +1012,9 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
           name,
       )
 
-    tmp_first_line = message.splitlines()[0].strip() if message.strip() else ""
-    tmp_meta_text = (
-        f"Scene #{row_index + 1} · {tmp_first_line}"
-        if tmp_first_line
-        else f"Scene #{row_index + 1}"
+    tmp_line2_top = max(
+        tmp_title_rect.bottom() + 1 + 6,
+        self.editor_rect(row_rect).bottom() + 1 + 6,
     )
 
     tmp_meta_right = (
@@ -969,10 +1022,44 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         if show_actions
         else tmp_card.right() - 10
     )
+    if editing:
+      tmp_hint_text = f"ASCII only · max {scenes.MAX_SCENE_NAME_LENGTH} chars"
+      tmp_hint_font = QtGui.QFont(base_font)
+      tmp_hint_font.setPixelSize(10)
+      tmp_hint_font.setWeight(QtGui.QFont.Weight.Normal)
+      tmp_hint_width = QtGui.QFontMetrics(tmp_hint_font).horizontalAdvance(
+          tmp_hint_text
+      )
+      tmp_hint_right = tmp_card.right() - 10
+      tmp_hint_left = tmp_hint_right - tmp_hint_width + 1
+      if tmp_hint_left >= tmp_base_area.left() + 48:
+        tmp_meta_right = min(tmp_meta_right, tmp_hint_left - 8)
+        tmp_hint_rect = QtCore.QRect(
+            tmp_hint_left,
+            tmp_line2_top,
+            tmp_hint_width,
+            tmp_meta_height,
+        )
+        painter.setFont(tmp_hint_font)
+        painter.setPen(self._color("text_secondary"))
+        painter.drawText(
+            tmp_hint_rect,
+            QtCore.Qt.AlignmentFlag.AlignVCenter
+            | QtCore.Qt.AlignmentFlag.AlignRight,
+            tmp_hint_text,
+        )
+
+    tmp_first_line = message.splitlines()[0].strip() if message.strip() else ""
+    tmp_meta_text = (
+        f"Scene #{row_index + 1} · {tmp_first_line}"
+        if tmp_first_line
+        else f"Scene #{row_index + 1}"
+    )
+
     tmp_meta_width = max(0, tmp_meta_right - tmp_base_area.left() + 1)
     tmp_meta_rect = QtCore.QRect(
         tmp_base_area.left(),
-        tmp_title_rect.bottom() + 1 + 2,
+        tmp_line2_top,
         tmp_meta_width,
         tmp_meta_height,
     )
@@ -996,17 +1083,12 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       tmp_badge_font = QtGui.QFont(base_font)
       tmp_badge_font.setPixelSize(10)
       tmp_badge_font.setWeight(QtGui.QFont.Weight.DemiBold)
-      tmp_badge_metrics = QtGui.QFontMetrics(tmp_badge_font)
-      tmp_badge_width = min(
-          tmp_meta_width,
-          max(64, tmp_badge_metrics.horizontalAdvance("Active view") + 12),
-      )
-      tmp_badge_top = float(tmp_meta_rect.bottom() + 1 + 4)
-      tmp_badge_rect = QtCore.QRectF(
-          float(tmp_base_area.left()),
-          tmp_badge_top,
-          float(tmp_badge_width),
-          16.0,
+      tmp_badge_rect = self._active_badge_rect(
+          row_rect,
+          base_font,
+          row_index,
+          tmp_meta_rect,
+          tmp_meta_right,
       )
       painter.setPen(QtCore.Qt.PenStyle.NoPen)
       painter.setBrush(self._color("accent_subtle"))
@@ -1159,6 +1241,12 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     tmp_editor.setObjectName("scenes_inline_editor")
     tmp_editor.setFrame(False)
     tmp_editor.setMaxLength(scenes.MAX_SCENE_NAME_LENGTH)
+    tmp_editor.setPlaceholderText(
+        f"ASCII only, max {scenes.MAX_SCENE_NAME_LENGTH} chars"
+    )
+    tmp_editor.setToolTip(
+        f"Printable ASCII only (max {scenes.MAX_SCENE_NAME_LENGTH} characters)"
+    )
     tmp_editor.setValidator(
         QtGui.QRegularExpressionValidator(
             QtCore.QRegularExpression(r"[\x20-\x7E]*"),
@@ -2256,7 +2344,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     tmp_max_width = QtGui.QFontMetrics(tmp_title_font).horizontalAdvance(
         "W" * scenes.MAX_SCENE_NAME_LENGTH
     )
-    return max(344, tmp_max_width + 158)
+    return max(344, tmp_max_width + 160)
 
   def sizeHint(self) -> QtCore.QSize:
     """Suggests a comfortable docked width fitting max-length scene names.

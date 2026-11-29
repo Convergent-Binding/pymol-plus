@@ -1118,6 +1118,7 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
+  from pymol3 import _scenes_panel
   from pymol3 import scenes
   from pymol3 import ui
 
@@ -1164,7 +1165,7 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
     assert tmp_widget.add_button.width() < 160
     assert tmp_widget.add_button.geometry().left() == 10
     tmp_row_rectangle = qt.QtCore.QRect(
-        0, 0, tmp_widget.list_view.viewport().width(), 76
+        0, 0, tmp_widget.list_view.viewport().width(), _scenes_panel.ROW_HEIGHT
     )
     assert tmp_delegate.card_rect(tmp_row_rectangle).left() == 10
     assert tmp_max_width <= tmp_delegate.text_rect(tmp_row_rectangle).width()
@@ -1397,6 +1398,10 @@ def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
   assert tmp_editor is not None
   assert tmp_editor.maxLength() == scenes.MAX_SCENE_NAME_LENGTH
   assert tmp_editor.validator() is not None
+  assert "ASCII" in tmp_editor.placeholderText()
+  assert str(scenes.MAX_SCENE_NAME_LENGTH) in tmp_editor.placeholderText()
+  assert "ASCII" in tmp_editor.toolTip()
+  assert str(scenes.MAX_SCENE_NAME_LENGTH) in tmp_editor.toolTip()
   tmp_editor.clear()
   for tmp_char in "café 01":
     tmp_press = qt.QtGui.QKeyEvent(
@@ -1527,3 +1532,106 @@ def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
   assert "Scene #2" in tmp_drawn_texts
   assert not any("#1 · Active view" in tmp_text for tmp_text in tmp_drawn_texts)
   assert not any("..." in tmp_text for tmp_text in tmp_drawn_texts)
+
+
+def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
+  """Rename box stays clear of Scene #X, shows ASCII info, and centers badge.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+  """
+  from pymol3 import _scenes_panel
+  from pymol3 import _theme
+  from pymol3 import scenes
+
+  assert scene_window is not None
+  tmp_recorded: list[tuple[qt.QtCore.QRectF, str]] = []
+
+  class _RectSpyPainter(qt.QtGui.QPainter):
+    """QPainter subclass recording ``drawText`` rectangles and strings."""
+
+    def drawText(self, *args, **kwargs):
+      """Records drawn rectangle/string pairs and forwards to Qt.
+
+      Args:
+        *args: Positional Qt ``drawText`` arguments.
+        **kwargs: Keyword Qt ``drawText`` arguments.
+
+      Returns:
+        Result from ``QPainter.drawText``.
+      """
+      if len(args) >= 3 and isinstance(args[2], str):
+        tmp_recorded.append((qt.QtCore.QRectF(args[0]), args[2]))
+      return super().drawText(*args, **kwargs)
+
+  tmp_model = _scenes_panel._ScenesListModel()
+  tmp_model.set_entries(
+      [
+          _scenes_panel._SceneEntry(name="001"),
+          _scenes_panel._SceneEntry(name="002"),
+      ],
+      current_name="002",
+  )
+  tmp_delegate = _scenes_panel._SceneItemDelegate()
+  tmp_delegate.set_palette(_theme.LIGHT_PALETTE)
+  tmp_delegate.set_editing_row(1)
+
+  tmp_row_rect = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+  tmp_canvas = qt.QtGui.QImage(
+      344,
+      _scenes_panel.ROW_HEIGHT,
+      qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
+  )
+  tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+  tmp_option = qt.QtWidgets.QStyleOptionViewItem()
+  tmp_option.rect = tmp_row_rect
+  tmp_option.font = qt.QtWidgets.QApplication.font()
+  tmp_option.state = (
+      qt.QtWidgets.QStyle.StateFlag.State_Enabled
+      | qt.QtWidgets.QStyle.StateFlag.State_Selected
+  )
+  tmp_painter = _RectSpyPainter(tmp_canvas)
+  try:
+    tmp_delegate.paint(tmp_painter, tmp_option, tmp_model.index(1, 0))
+  finally:
+    tmp_painter.end()
+
+  tmp_expected_hint = (
+      f"ASCII only · max {scenes.MAX_SCENE_NAME_LENGTH} chars"
+  )
+  tmp_by_text = {
+      tmp_text: tmp_rectangle for tmp_rectangle, tmp_text in tmp_recorded
+  }
+  assert "Scene #2" in tmp_by_text
+  assert "Active view" in tmp_by_text
+  assert tmp_expected_hint in tmp_by_text
+
+  tmp_scene_rect = tmp_by_text["Scene #2"]
+  tmp_badge_rect = tmp_by_text["Active view"]
+  tmp_hint_rect = tmp_by_text[tmp_expected_hint]
+  tmp_editor_rect = tmp_delegate.editor_rect(tmp_row_rect)
+
+  assert tmp_scene_rect.top() >= tmp_editor_rect.bottom() + 1 + 6
+  assert not tmp_hint_rect.intersects(tmp_scene_rect)
+  assert not tmp_hint_rect.intersects(tmp_badge_rect)
+
+  _, tmp_meta_font = tmp_delegate._card_fonts(tmp_option.font)
+  tmp_scene_width = qt.QtGui.QFontMetrics(tmp_meta_font).horizontalAdvance(
+      "Scene #2"
+  )
+  tmp_scene_center = tmp_scene_rect.left() + tmp_scene_width / 2.0
+  assert abs(tmp_badge_rect.center().x() - tmp_scene_center) <= 1.0
+  assert (
+      tmp_badge_rect.left()
+      >= tmp_delegate.thumbnail_rect(tmp_row_rect).right() + 4
+  )
+
+  tmp_recorded.clear()
+  tmp_delegate.set_editing_row(-1)
+  tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+  tmp_idle_painter = _RectSpyPainter(tmp_canvas)
+  try:
+    tmp_delegate.paint(tmp_idle_painter, tmp_option, tmp_model.index(1, 0))
+  finally:
+    tmp_idle_painter.end()
+  assert not any("ASCII" in tmp_text for _, tmp_text in tmp_recorded)
