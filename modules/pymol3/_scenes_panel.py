@@ -1458,13 +1458,25 @@ class _ScenesListView(QtWidgets.QListView):
       tmp_position = event.pos()
       tmp_index = self.indexAt(tmp_position)
       tmp_action = self._action_at(tmp_index, tmp_position)
-      if tmp_action == "update":
+      tmp_delegate = self.itemDelegate()
+      if tmp_action in ("update", "delete") and isinstance(
+          tmp_delegate, _SceneItemDelegate
+      ):
+        tmp_row_rectangle = self.visualRect(tmp_index)
+        if tmp_action == "update":
+          QtWidgets.QToolTip.showText(
+              event.globalPos(),
+              "Update scene with current view",
+              self.viewport(),
+              tmp_delegate.update_button_rect(tmp_row_rectangle),
+          )
+          return True
         QtWidgets.QToolTip.showText(
-            event.globalPos(), "Update scene with current view", self
+            event.globalPos(),
+            "Delete scene",
+            self.viewport(),
+            tmp_delegate.delete_button_rect(tmp_row_rectangle),
         )
-        return True
-      if tmp_action == "delete":
-        QtWidgets.QToolTip.showText(event.globalPos(), "Delete scene", self)
         return True
     return super().viewportEvent(event)
 
@@ -1858,10 +1870,14 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     """Owning QDockWidget toggled by header buttons."""
     self.setObjectName("scenes_title_bar")
     self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
-    self.setFixedHeight(36)
+    self.setMinimumHeight(36)
+    self.setSizePolicy(
+        QtWidgets.QSizePolicy.Policy.Preferred,
+        QtWidgets.QSizePolicy.Policy.Fixed,
+    )
 
     tmp_layout = QtWidgets.QHBoxLayout(self)
-    tmp_layout.setContentsMargins(10, 0, 10, 0)
+    tmp_layout.setContentsMargins(10, 6, 10, 6)
     tmp_layout.setSpacing(6)
 
     self.title_label = QtWidgets.QLabel(title, self)
@@ -1883,7 +1899,8 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     self.float_button.setFixedSize(24, 24)
     self.float_button.setIconSize(QtCore.QSize(14, 14))
     self.float_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-    self.float_button.setToolTip("Float or dock Scenes panel")
+    self._sync_float_tooltip(self._dock_widget.isFloating())
+    self._dock_widget.topLevelChanged.connect(self._sync_float_tooltip)
     self.float_button.clicked.connect(self._toggle_floating)
     tmp_layout.addWidget(self.float_button)
 
@@ -1897,6 +1914,34 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     self.close_button.setToolTip("Close Scenes panel")
     self.close_button.clicked.connect(self._dock_widget.close)
     tmp_layout.addWidget(self.close_button)
+
+  def sizeHint(self) -> QtCore.QSize:
+    """Returns preferred size enforcing at least 36 px header height.
+
+    Returns:
+      Header size hint respected by ``QDockWidgetLayout``.
+    """
+    tmp_hint = super().sizeHint()
+    return QtCore.QSize(tmp_hint.width(), max(36, tmp_hint.height()))
+
+  def minimumSizeHint(self) -> QtCore.QSize:
+    """Returns minimum size preventing dock body overlap with the header.
+
+    Returns:
+      Minimum header size respected by ``QDockWidgetLayout``.
+    """
+    tmp_hint = super().minimumSizeHint()
+    return QtCore.QSize(tmp_hint.width(), max(36, tmp_hint.height()))
+
+  def _sync_float_tooltip(self, floating: bool) -> None:
+    """Updates the float toggle tooltip to reflect current dock state.
+
+    Args:
+      floating: True when the Scenes dock is currently floating.
+    """
+    self.float_button.setToolTip(
+        "Dock Scenes panel" if floating else "Float Scenes panel"
+    )
 
   def _toggle_floating(self) -> None:
     """Toggles the owning dock widget between docked and floating states."""
@@ -2055,7 +2100,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
 
     tmp_top_container = QtWidgets.QWidget(self)
     tmp_top_layout = QtWidgets.QVBoxLayout(tmp_top_container)
-    tmp_top_layout.setContentsMargins(10, 10, 10, 6)
+    tmp_top_layout.setContentsMargins(10, 6, 10, 8)
     tmp_top_layout.setSpacing(8)
 
     tmp_toolbar = QtWidgets.QHBoxLayout()
@@ -2063,21 +2108,27 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.add_button = QtWidgets.QPushButton("New Scene", self)
     """Button creating a new numbered scene from the current view."""
     self.add_button.setObjectName("scenes_add_button")
-    self.add_button.setFixedHeight(30)
+    self.add_button.setFixedHeight(28)
     self.add_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.add_button.setIconSize(QtCore.QSize(14, 14))
-    self.add_button.setToolTip("Save current view as a new scene (Ctrl+F1)")
-    tmp_toolbar.addWidget(self.add_button, 1)
+    self.add_button.setToolTip("Save current view as a new scene")
+    tmp_toolbar.addWidget(self.add_button)
 
     self.update_button = QtWidgets.QPushButton("Update", self)
     """Button storing the current screen into the selected scene."""
     self.update_button.setObjectName("scenes_update_button")
-    self.update_button.setFixedHeight(30)
+    self.update_button.setFixedHeight(28)
     self.update_button.setEnabled(False)
+    self.update_button.setAttribute(
+        QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips, True
+    )
     self.update_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.update_button.setIconSize(QtCore.QSize(14, 14))
-    self.update_button.setToolTip("Update selected scene with current view")
+    self.update_button.setToolTip(
+        "Select a scene to update with the current view"
+    )
     tmp_toolbar.addWidget(self.update_button)
+    tmp_toolbar.addStretch(1)
     tmp_top_layout.addLayout(tmp_toolbar)
 
     self.notice_banner = QtWidgets.QFrame(self)
@@ -2158,9 +2209,10 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     )
     """Primary empty-state CTA button creating the first scene."""
     self.empty_cta_button.setObjectName("scenes_empty_cta")
-    self.empty_cta_button.setFixedHeight(32)
+    self.empty_cta_button.setFixedHeight(28)
     self.empty_cta_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.empty_cta_button.setIconSize(QtCore.QSize(14, 14))
+    self.empty_cta_button.setToolTip("Save current view as your first scene")
     self.empty_cta_button.clicked.connect(self.add_button.click)
     tmp_empty_layout.addWidget(
         self.empty_cta_button, 0, QtCore.Qt.AlignmentFlag.AlignHCenter
@@ -2448,9 +2500,15 @@ class ScenesController:
       self._auto_opened = True
 
   def _update_buttons(self, *_args: object) -> None:
-    """Enables Update only when a valid scene row is selected."""
+    """Enables Update and syncs its tooltip when a scene row is selected."""
     tmp_selection = self._widget.list_view.selectionModel().selectedIndexes()
-    self._widget.update_button.setEnabled(bool(tmp_selection))
+    tmp_has_selection = bool(tmp_selection)
+    self._widget.update_button.setEnabled(tmp_has_selection)
+    self._widget.update_button.setToolTip(
+        "Update selected scene with current view"
+        if tmp_has_selection
+        else "Select a scene to update with the current view"
+    )
 
   def _selected_scene_name(self) -> str | None:
     """Returns the currently selected scene name, if any.

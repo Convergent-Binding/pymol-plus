@@ -80,7 +80,7 @@ class ThemePalette:
 
 DARK_PALETTE = ThemePalette(
     surface_panel="#181A20",
-    surface_header="#1D2028",
+    surface_header="#181A20",
     surface_card="#22252F",
     surface_card_hover="#292D3A",
     surface_well="#121419",
@@ -111,7 +111,7 @@ DARK_PALETTE = ThemePalette(
 
 LIGHT_PALETTE = ThemePalette(
     surface_panel="#F5F6F9",
-    surface_header="#FFFFFF",
+    surface_header="#F5F6F9",
     surface_card="#FFFFFF",
     surface_card_hover="#F8F9FC",
     surface_well="#161922",
@@ -298,7 +298,7 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"}}\n"
       f"#pymol3_panel_scenes QWidget#scenes_title_bar {{\n"
       f"  background-color: {palette.surface_header};\n"
-      f"  border-bottom: 1px solid {palette.border_subtle};\n"
+      f"  border: none;\n"
       f"}}\n"
       f"#pymol3_panel_scenes QLabel#scenes_title_label {{\n"
       f"  color: {palette.text_primary};\n"
@@ -309,10 +309,10 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: {palette.accent_subtle};\n"
       f"  color: {palette.accent_text};\n"
       f"  border-radius: 9px;\n"
-      f"  min-width: 20px;\n"
+      f"  min-width: 10px;\n"
       f"  min-height: 18px;\n"
       f"  max-height: 18px;\n"
-      f"  padding: 0px 6px;\n"
+      f"  padding: 0px 4px;\n"
       f"  font-size: 11px;\n"
       f"  font-weight: 600;\n"
       f"}}\n"
@@ -329,11 +329,11 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: {palette.accent};\n"
       f"  color: {palette.text_on_accent};\n"
       f"  border: 1px solid {palette.accent};\n"
-      f"  border-radius: 7px;\n"
-      f"  height: 28px;\n"
-      f"  min-height: 28px;\n"
-      f"  max-height: 28px;\n"
-      f"  padding: 0px 12px;\n"
+      f"  border-radius: 6px;\n"
+      f"  height: 26px;\n"
+      f"  min-height: 26px;\n"
+      f"  max-height: 26px;\n"
+      f"  padding: 0px 10px;\n"
       f"  font-size: 12px;\n"
       f"  font-weight: 600;\n"
       f"}}\n"
@@ -341,11 +341,11 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: {palette.accent};\n"
       f"  color: {palette.text_on_accent};\n"
       f"  border: 1px solid {palette.accent};\n"
-      f"  border-radius: 7px;\n"
-      f"  height: 30px;\n"
-      f"  min-height: 30px;\n"
-      f"  max-height: 30px;\n"
-      f"  padding: 0px 16px;\n"
+      f"  border-radius: 6px;\n"
+      f"  height: 26px;\n"
+      f"  min-height: 26px;\n"
+      f"  max-height: 26px;\n"
+      f"  padding: 0px 12px;\n"
       f"  font-size: 12px;\n"
       f"  font-weight: 600;\n"
       f"}}\n"
@@ -363,11 +363,11 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  background-color: {palette.surface_card};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.border_strong};\n"
-      f"  border-radius: 7px;\n"
-      f"  height: 28px;\n"
-      f"  min-height: 28px;\n"
-      f"  max-height: 28px;\n"
-      f"  padding: 0px 12px;\n"
+      f"  border-radius: 6px;\n"
+      f"  height: 26px;\n"
+      f"  min-height: 26px;\n"
+      f"  max-height: 26px;\n"
+      f"  padding: 0px 10px;\n"
       f"  font-size: 12px;\n"
       f"  font-weight: 500;\n"
       f"}}\n"
@@ -455,6 +455,14 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  font-size: 13px;\n"
       f"  selection-background-color: {palette.accent};\n"
       f"  selection-color: {palette.text_on_accent};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QToolTip {{\n"
+      f"  background-color: {palette.surface_menu};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 4px 8px;\n"
+      f"  font-size: 11px;\n"
       f"}}\n"
   )
 

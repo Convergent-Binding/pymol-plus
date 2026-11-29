@@ -51,7 +51,7 @@ graph TD
 | Token | Dark Theme | Light Theme | Role |
 |---|---|---|---|
 | `surface_panel` | `#181A20` | `#F5F6F9` | Dock panel & list viewport background |
-| `surface_header` | `#1D2028` | `#FFFFFF` | Custom dock title bar background |
+| `surface_header` | `#181A20` | `#F5F6F9` | Custom dock title bar background |
 | `surface_card` | `#22252F` | `#FFFFFF` | Default scene card surface |
 | `surface_card_hover` | `#292D3A` | `#F8F9FC` | Hovered card surface |
 | `surface_well` | `#121419` | `#161922` | Dark matte well behind 16:9 OpenGL thumbnails |

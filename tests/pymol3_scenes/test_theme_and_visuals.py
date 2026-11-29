@@ -225,15 +225,25 @@ def test_brand_accent_is_crimson_with_accessible_contrast():
 
 
 def test_stylesheets_use_integer_pixel_metrics_and_matched_button_heights():
-  """Scoped stylesheets avoid fractional pixel sizes and align CTA heights."""
+  """Scoped stylesheets blend the header seamlessly and align button sizes."""
   from pymol3 import _theme
 
   for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
+    assert tmp_palette.surface_header == tmp_palette.surface_panel
     tmp_panel_css = _theme.build_scenes_panel_stylesheet(tmp_palette)
     assert re.search(r"\d+\.\d+px", tmp_panel_css) is None
-    assert "height: 30px;" in tmp_panel_css
+    assert "height: 26px;" in tmp_panel_css
     assert "border: 1px solid" in tmp_panel_css
     assert tmp_palette.accent_text in tmp_panel_css
+    tmp_header_match = re.search(
+        r"#pymol3_panel_scenes QWidget#scenes_title_bar\s*\{([^}]*)\}",
+        tmp_panel_css,
+    )
+    assert tmp_header_match is not None
+    tmp_header_block = tmp_header_match.group(1)
+    assert "border: none;" in tmp_header_block
+    assert "border-bottom" not in tmp_header_block
+    assert "#pymol3_panel_scenes QToolTip" in tmp_panel_css
 
 
 def _count_opaque_pixels(image: qt.QtGui.QImage) -> int:
@@ -1086,16 +1096,14 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
 
 
 def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
-  """Toolbar CTAs match heights and align horizontally with scene cards.
+  """Header, CTAs, and cards avoid overlap and stay compact across widths.
 
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
   from pymol3 import scenes
   from pymol3 import ui
 
-  pymol.cmd.scene("001", "store")
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
@@ -1104,13 +1112,35 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   tmp_delegate = tmp_widget.list_view.itemDelegate()
 
   assert tmp_dock.minimumWidth() == 268
+  assert tmp_title_bar.sizeHint().height() == 36
   assert tmp_title_bar.height() == 36
+
+  tmp_dock.show()
+  tmp_dock.resize(268, 460)
+  qt.QtWidgets.QApplication.processEvents()
+  assert tmp_title_bar.count_label.width() == 18
+  assert tmp_title_bar.count_label.height() == 18
+  assert tmp_widget.empty_cta_button.height() == 28
+  assert tmp_widget.empty_cta_button.sizeHint().width() < 200
+
+  tmp_widget.add_button.click()
   for tmp_width in (268, 292, 420):
-    tmp_dock.show()
     tmp_dock.resize(tmp_width, 460)
     qt.QtWidgets.QApplication.processEvents()
-    assert tmp_widget.add_button.height() == 30
-    assert tmp_widget.update_button.height() == 30
+    tmp_title_bottom = tmp_title_bar.geometry().bottom() + 1
+    tmp_body_top = tmp_widget.mapTo(tmp_dock, qt.QtCore.QPoint(0, 0)).y()
+    assert tmp_body_top >= tmp_title_bottom
+    tmp_add_top = (
+        tmp_widget.add_button.mapTo(tmp_dock, qt.QtCore.QPoint(0, 0)).y()
+    )
+    tmp_update_top = (
+        tmp_widget.update_button.mapTo(tmp_dock, qt.QtCore.QPoint(0, 0)).y()
+    )
+    assert tmp_add_top >= tmp_title_bottom + 6
+    assert tmp_update_top >= tmp_title_bottom + 6
+    assert tmp_widget.add_button.height() == 28
+    assert tmp_widget.update_button.height() == 28
+    assert tmp_widget.add_button.width() < 160
     assert tmp_widget.add_button.geometry().left() == 10
     tmp_row_rectangle = qt.QtCore.QRect(
         0, 0, tmp_widget.list_view.viewport().width(), 76
@@ -1230,3 +1260,47 @@ def test_change_event_clears_thumbnail_cache_on_font_or_dpr_change(
   tmp_event = qt.QtCore.QEvent(qt.QtCore.QEvent.Type.FontChange)
   qt.QtWidgets.QApplication.sendEvent(tmp_widget, tmp_event)
   assert len(tmp_delegate._scaled_cache) == 0
+
+
+def test_all_panel_buttons_provide_tooltips(scene_window):
+  """All header, toolbar, empty-state, and dismiss buttons have tooltips.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
+  tmp_widget = tmp_dock.widget()
+  tmp_title_bar = tmp_dock.titleBarWidget()
+
+  assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
+  assert bool(tmp_title_bar.close_button.toolTip())
+  assert bool(tmp_widget.add_button.toolTip())
+  assert bool(tmp_widget.empty_cta_button.toolTip())
+  assert bool(tmp_widget.notice_dismiss_button.toolTip())
+  assert tmp_widget.update_button.testAttribute(
+      qt.QtCore.Qt.WidgetAttribute.WA_AlwaysShowToolTips
+  )
+  assert not tmp_widget.update_button.isEnabled()
+  assert "select" in tmp_widget.update_button.toolTip().lower()
+
+  tmp_widget.add_button.click()
+  tmp_widget.list_view.setCurrentIndex(
+      tmp_widget.list_view.model().index(0, 0)
+  )
+  assert tmp_widget.update_button.isEnabled()
+  assert (
+      tmp_widget.update_button.toolTip()
+      == "Update selected scene with current view"
+  )
+
+  tmp_dock.setFloating(True)
+  qt.QtWidgets.QApplication.processEvents()
+  assert tmp_title_bar.float_button.toolTip() == "Dock Scenes panel"
+  tmp_dock.setFloating(False)
+  qt.QtWidgets.QApplication.processEvents()
+  assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
