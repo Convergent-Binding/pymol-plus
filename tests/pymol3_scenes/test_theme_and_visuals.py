@@ -284,7 +284,7 @@ def test_vector_icon_drawers_render_non_empty_antialiased_pixmaps():
         tmp_drawer(
             tmp_painter,
             qt.QtCore.QRectF(0.0, 0.0, 16.0, 16.0),
-            "#8F85FF",
+            "#9B0034",
         )
       finally:
         tmp_painter.end()
@@ -305,6 +305,42 @@ def test_make_icon_produces_valid_qicon_at_requested_size(scene_window):
   tmp_pixmap = tmp_icon.pixmap(16, 16)
   assert not tmp_pixmap.isNull()
   assert _count_opaque_pixels(tmp_pixmap.toImage()) > 0
+
+
+def test_make_icon_scales_crisply_across_all_device_pixel_ratios(scene_window):
+  """Vector QIconEngine renders exact physical dimensions across all DPRs.
+
+  Args:
+    scene_window: Main window fixture ensuring an active ``QApplication``.
+  """
+  from pymol3 import _icons
+
+  assert scene_window is not None
+  tmp_icon = _icons.make_icon(_icons.draw_refresh, 16, "#9B0034")
+  for tmp_scale in (1.0, 1.25, 1.5, 1.75, 2.0, 3.0):
+    tmp_pixmap = tmp_icon.pixmap(qt.QtCore.QSize(16, 16), tmp_scale)
+    tmp_expected_pixels = round(16 * tmp_scale)
+    assert tmp_pixmap.width() == tmp_expected_pixels
+    assert tmp_pixmap.height() == tmp_expected_pixels
+    assert _count_opaque_pixels(tmp_pixmap.toImage()) > 0
+
+  tmp_normal = tmp_icon.pixmap(
+      qt.QtCore.QSize(16, 16), 2.0, qt.QtGui.QIcon.Mode.Normal
+  ).toImage()
+  tmp_disabled = tmp_icon.pixmap(
+      qt.QtCore.QSize(16, 16), 2.0, qt.QtGui.QIcon.Mode.Disabled
+  ).toImage()
+  tmp_normal_alpha = max(
+      tmp_normal.pixelColor(tmp_x, tmp_y).alpha()
+      for tmp_x in range(tmp_normal.width())
+      for tmp_y in range(tmp_normal.height())
+  )
+  tmp_disabled_alpha = max(
+      tmp_disabled.pixelColor(tmp_x, tmp_y).alpha()
+      for tmp_x in range(tmp_disabled.width())
+      for tmp_y in range(tmp_disabled.height())
+  )
+  assert 0 < tmp_disabled_alpha < tmp_normal_alpha
 
 
 def _sample_png_bytes(color_name: str = "#336699") -> bytes:

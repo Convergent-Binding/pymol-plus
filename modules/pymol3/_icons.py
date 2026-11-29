@@ -19,13 +19,28 @@ IconDrawer = Callable[[QtGui.QPainter, QtCore.QRectF, object], None]
 """Callable rendering a vector icon inside a rectangle with a color."""
 
 
+def _painter_scale(painter: QtGui.QPainter) -> float:
+  """Returns the active device pixel ratio of ``painter``'s paint device.
+
+  Args:
+    painter: Active Qt painter.
+
+  Returns:
+    Positive physical pixel ratio (at least 1.0).
+  """
+  tmp_device = painter.device()
+  if tmp_device is not None and hasattr(tmp_device, "devicePixelRatioF"):
+    return max(1.0, float(tmp_device.devicePixelRatioF()))
+  return 1.0
+
+
 def _configure_stroke(
     painter: QtGui.QPainter,
     rectangle: QtCore.QRectF,
     color: object,
     stroke_scale: float = 0.095,
 ) -> QtGui.QColor:
-  """Configures antialiasing and a rounded stroke pen scaled to ``rectangle``.
+  """Configures antialiasing and a device-pixel-snapped stroke pen.
 
   Args:
     painter: Active Qt painter.
@@ -42,9 +57,12 @@ def _configure_stroke(
       else _theme.parse_color(str(color))
   )
   tmp_side = max(1.0, min(rectangle.width(), rectangle.height()))
+  tmp_scale = _painter_scale(painter)
+  tmp_raw_stroke = max(1.15, tmp_side * stroke_scale)
+  tmp_snapped_stroke = max(1.0, round(tmp_raw_stroke * tmp_scale)) / tmp_scale
   tmp_pen = QtGui.QPen(
       tmp_color,
-      max(1.2, tmp_side * stroke_scale),
+      tmp_snapped_stroke,
       QtCore.Qt.PenStyle.SolidLine,
       QtCore.Qt.PenCapStyle.RoundCap,
       QtCore.Qt.PenJoinStyle.RoundJoin,
@@ -358,35 +376,126 @@ def draw_trash(
   painter.restore()
 
 
+class _VectorIconEngine(QtGui.QIconEngine):
+  """Resolution-independent ``QIconEngine`` drawing via ``IconDrawer``."""
+
+  def __init__(self, drawer: IconDrawer, color: object) -> None:
+    """Stores the vector drawing callback and semantic icon color.
+
+    Args:
+      drawer: Drawing callback accepting ``(painter, rectangle, color)``.
+      color: Icon color token string or ``QColor``.
+    """
+    super().__init__()
+    self._drawer = drawer
+    """Callable rendering the vector icon shape."""
+    self._color = color
+    """Resolved or string color used when painting."""
+
+  def paint(
+      self,
+      painter: QtGui.QPainter,
+      rectangle: QtCore.QRect,
+      mode: QtGui.QIcon.Mode,
+      _state: QtGui.QIcon.State,
+  ) -> None:
+    """Paints the vector icon inside ``rectangle``, dimming disabled mode.
+
+    Args:
+      painter: Active Qt painter.
+      rectangle: Target rectangle in logical coordinates.
+      mode: Active Qt icon mode.
+      _state: Qt icon on/off state (unused).
+    """
+    if mode == QtGui.QIcon.Mode.Disabled:
+      painter.save()
+      painter.setOpacity(0.42)
+      self._drawer(painter, QtCore.QRectF(rectangle), self._color)
+      painter.restore()
+      return
+    self._drawer(painter, QtCore.QRectF(rectangle), self._color)
+
+  def pixmap(
+      self,
+      size: QtCore.QSize,
+      mode: QtGui.QIcon.Mode,
+      state: QtGui.QIcon.State,
+  ) -> QtGui.QPixmap:
+    """Renders a 1.0x ``QPixmap`` of the vector icon at ``size``.
+
+    Args:
+      size: Logical pixmap dimensions.
+      mode: Active Qt icon mode.
+      state: Qt icon state.
+
+    Returns:
+      Rendered ``QtGui.QPixmap``.
+    """
+    return self.scaledPixmap(size, mode, state, 1.0)
+
+  def scaledPixmap(
+      self,
+      size: QtCore.QSize,
+      mode: QtGui.QIcon.Mode,
+      state: QtGui.QIcon.State,
+      scale: float,
+  ) -> QtGui.QPixmap:
+    """Renders a HiDPI ``QPixmap`` tailored to the target display ``scale``.
+
+    Args:
+      size: Logical pixmap dimensions.
+      mode: Active Qt icon mode.
+      state: Qt icon state.
+      scale: Monitor or window device pixel ratio.
+
+    Returns:
+      Rendered ``QtGui.QPixmap`` sized to physical pixels and tagged ``scale``.
+    """
+    tmp_scale = max(1.0, float(scale))
+    tmp_logical_width = max(1, size.width())
+    tmp_logical_height = max(1, size.height())
+    tmp_physical_width = max(1, round(tmp_logical_width * tmp_scale))
+    tmp_physical_height = max(1, round(tmp_logical_height * tmp_scale))
+    tmp_pixmap = QtGui.QPixmap(tmp_physical_width, tmp_physical_height)
+    tmp_pixmap.fill(QtCore.Qt.GlobalColor.transparent)
+    tmp_pixmap.setDevicePixelRatio(tmp_scale)
+    tmp_painter = QtGui.QPainter(tmp_pixmap)
+    try:
+      self.paint(
+          tmp_painter,
+          QtCore.QRect(0, 0, tmp_logical_width, tmp_logical_height),
+          mode,
+          state,
+      )
+    finally:
+      tmp_painter.end()
+    return tmp_pixmap
+
+  def clone(self) -> QtGui.QIconEngine:
+    """Returns a duplicate ``_VectorIconEngine`` instance for Qt copying.
+
+    Returns:
+      Fresh ``_VectorIconEngine`` sharing drawer and color.
+    """
+    return _VectorIconEngine(self._drawer, self._color)
+
+
 def make_icon(
     drawer: IconDrawer,
     size: int,
     color: object,
     device_pixel_ratio: float = 2.0,
 ) -> QtGui.QIcon:
-  """Renders a drawer into a crisp HiDPI ``QIcon``.
+  """Builds a resolution-independent ``QIcon`` backed by ``_VectorIconEngine``.
 
   Args:
-    drawer: Drawing callback accepting ``(painter, rect, color)``.
-    size: Logical icon size in pixels (square).
+    drawer: Drawing callback accepting ``(painter, rectangle, color)``.
+    size: Nominal logical size hint (kept for caller clarity).
     color: Icon color token string or ``QColor``.
-    device_pixel_ratio: Pixel scale used for sharp HiDPI pixmaps.
+    device_pixel_ratio: Nominal fallback scale hint (engine renders live DPR).
 
   Returns:
-    ``QtGui.QIcon`` containing the rendered pixmap.
+    ``QtGui.QIcon`` rendering dynamically at any physical display scale.
   """
-  tmp_scale = max(1.0, float(device_pixel_ratio))
-  tmp_pixels = max(1, round(size * tmp_scale))
-  tmp_pixmap = QtGui.QPixmap(tmp_pixels, tmp_pixels)
-  tmp_pixmap.fill(QtCore.Qt.GlobalColor.transparent)
-  tmp_pixmap.setDevicePixelRatio(tmp_scale)
-  tmp_painter = QtGui.QPainter(tmp_pixmap)
-  try:
-    drawer(
-        tmp_painter,
-        QtCore.QRectF(0.0, 0.0, float(size), float(size)),
-        color,
-    )
-  finally:
-    tmp_painter.end()
-  return QtGui.QIcon(tmp_pixmap)
+  del size, device_pixel_ratio
+  return QtGui.QIcon(_VectorIconEngine(drawer, color))
