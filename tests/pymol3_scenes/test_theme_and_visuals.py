@@ -658,4 +658,124 @@ def test_context_menu_uses_scoped_theme_and_icons(scene_window):
     tmp_menu.deleteLater()
 
 
+def test_dock_title_bar_shows_live_scene_count_and_closes_panel(scene_window):
+  """Custom dock header updates live scene count pill and closes panel cleanly.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_panel = ui.get_dock_panel(scenes.PANEL_ID)
+  tmp_dock = tmp_panel.dock_widget
+  tmp_widget = tmp_dock.widget()
+  tmp_title_bar = tmp_dock.titleBarWidget()
+  assert tmp_title_bar is not None
+  assert tmp_title_bar.objectName() == "scenes_title_bar"
+  assert tmp_title_bar.count_label.text() == "0"
+
+  tmp_widget.add_button.click()
+  assert tmp_title_bar.count_label.text() == "1"
+
+  pymol.cmd.scene("002", "store")
+  scenes.tick(scene_window)
+  assert tmp_title_bar.count_label.text() == "2"
+
+  pymol.cmd.scene("001", "clear")
+  scenes.tick(scene_window)
+  assert tmp_title_bar.count_label.text() == "1"
+
+  assert tmp_panel.is_visible()
+  tmp_title_bar.close_button.click()
+  assert not tmp_panel.is_visible()
+
+
+def test_empty_state_cta_creates_scene_and_toggles_visibility(scene_window):
+  """Empty state primary CTA saves the first scene and switches to list view.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  assert not tmp_widget.empty_state.isHidden()
+  assert not tmp_widget.empty_label.isHidden()
+  assert tmp_widget.list_view.isHidden()
+
+  tmp_widget.empty_cta_button.click()
+  assert pymol.cmd.get_scene_list() == ["001"]
+  assert tmp_widget.empty_state.isHidden()
+  assert tmp_widget.empty_label.isHidden()
+  assert not tmp_widget.list_view.isHidden()
+
+
+def test_notice_banner_displays_and_dismisses_inline_error(scene_window):
+  """Invalid rename shows dismissible warning banner and dismiss button hides.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  assert tmp_widget.notice_banner.isHidden()
+  assert tmp_widget.notice_label.isHidden()
+
+  tmp_model = tmp_widget.list_view.model()
+  assert (
+      tmp_model.setData(
+          tmp_model.index(1, 0),
+          "001",
+          qt.QtCore.Qt.ItemDataRole.EditRole,
+      )
+      is False
+  )
+  assert not tmp_widget.notice_banner.isHidden()
+  assert not tmp_widget.notice_label.isHidden()
+
+  tmp_widget.notice_dismiss_button.click()
+  assert tmp_widget.notice_banner.isHidden()
+  assert tmp_widget.notice_label.isHidden()
+
+
+def test_panel_applies_dark_and_light_themes_live(scene_window):
+  """Panel switches cleanly between dark and light themes at runtime.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  from pymol3 import _theme
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
+  tmp_widget = tmp_dock.widget()
+
+  tmp_widget.apply_theme(_theme.DARK)
+  assert _theme.DARK_PALETTE.surface_panel in tmp_dock.styleSheet()
+  assert not tmp_widget.add_button.icon().isNull()
+
+  tmp_widget.apply_theme(_theme.LIGHT)
+  assert _theme.LIGHT_PALETTE.surface_panel in tmp_dock.styleSheet()
+  assert not tmp_widget.update_button.icon().isNull()
+
+
+
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import weakref
 from collections.abc import Callable
 
 import pymol.Qt
@@ -1560,55 +1561,296 @@ class _ScenesListView(QtWidgets.QListView):
       tmp_painter.end()
 
 
-class ScenesPanelWidget(QtWidgets.QWidget):
-  """Top-level widget docked inside the Scenes panel."""
+def _apply_theme_if_alive(
+    widget_ref: weakref.ReferenceType[ScenesPanelWidget],
+    scheme: str,
+) -> None:
+  """Forwards OS theme changes to ``widget_ref`` while still alive in Qt.
+
+  Args:
+    widget_ref: Weak reference to a ``ScenesPanelWidget``.
+    scheme: Detected ``DARK`` or ``LIGHT`` scheme name.
+  """
+  tmp_widget = widget_ref()
+  if tmp_widget is None:
+    return
+  try:
+    tmp_widget.apply_theme(scheme)
+  except RuntimeError:
+    return
+
+
+class _ScenesDockTitleBar(QtWidgets.QWidget):
+  """Compact custom dock title bar with live scene count pill and actions."""
+
+  def __init__(
+      self,
+      title: str,
+      dock_widget: QtWidgets.QDockWidget,
+  ) -> None:
+    """Initializes the dock header controls bound to ``dock_widget``.
+
+    Args:
+      title: Dock panel display title.
+      dock_widget: Owning ``QDockWidget`` controlled by float/close actions.
+    """
+    super().__init__(dock_widget)
+    self._dock_widget = dock_widget
+    """Owning QDockWidget toggled by header buttons."""
+    self.setObjectName("scenes_title_bar")
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+    self.setFixedHeight(36)
+
+    tmp_layout = QtWidgets.QHBoxLayout(self)
+    tmp_layout.setContentsMargins(12, 0, 8, 0)
+    tmp_layout.setSpacing(6)
+
+    self.title_label = QtWidgets.QLabel(title, self)
+    """Primary title label displayed in the custom dock bar."""
+    self.title_label.setObjectName("scenes_title_label")
+    tmp_layout.addWidget(self.title_label)
+
+    self.count_label = QtWidgets.QLabel("0", self)
+    """Live scene count pill shown beside the panel title."""
+    self.count_label.setObjectName("scenes_count_pill")
+    self.count_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    tmp_layout.addWidget(self.count_label)
+    tmp_layout.addStretch()
+
+    self.float_button = QtWidgets.QToolButton(self)
+    """Header tool button toggling docked vs. floating state."""
+    self.float_button.setObjectName("scenes_float_button")
+    self.float_button.setAutoRaise(True)
+    self.float_button.setFixedSize(24, 24)
+    self.float_button.setIconSize(QtCore.QSize(14, 14))
+    self.float_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.float_button.setToolTip("Float or dock Scenes panel")
+    self.float_button.clicked.connect(self._toggle_floating)
+    tmp_layout.addWidget(self.float_button)
+
+    self.close_button = QtWidgets.QToolButton(self)
+    """Header tool button closing the Scenes dock panel."""
+    self.close_button.setObjectName("scenes_close_button")
+    self.close_button.setAutoRaise(True)
+    self.close_button.setFixedSize(24, 24)
+    self.close_button.setIconSize(QtCore.QSize(14, 14))
+    self.close_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.close_button.setToolTip("Close Scenes panel")
+    self.close_button.clicked.connect(self._dock_widget.close)
+    tmp_layout.addWidget(self.close_button)
+
+  def _toggle_floating(self) -> None:
+    """Toggles the owning dock widget between docked and floating states."""
+    self._dock_widget.setFloating(not self._dock_widget.isFloating())
+
+  def set_count(self, count: int) -> None:
+    """Updates the live count pill in the dock header.
+
+    Args:
+      count: Number of scenes currently defined in PyMOL.
+    """
+    self.count_label.setText(str(max(0, count)))
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates header button icons for the active dark/light palette.
+
+    Args:
+      palette: Active semantic theme palette.
+    """
+    self.float_button.setIcon(
+        _icons.make_icon(_icons.draw_float, 14, palette.text_secondary)
+    )
+    self.close_button.setIcon(
+        _icons.make_icon(_icons.draw_close, 14, palette.text_secondary)
+    )
+
+
+class _EmptyBadgeWidget(QtWidgets.QWidget):
+  """Circular vector icon badge anchored above the panel's empty-state copy."""
 
   def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
-    """Builds the panel toolbar, inline notice, empty hint, and list view.
+    """Initializes a 48x48 badge with the active OS color scheme.
 
     Args:
       parent: Optional parent widget.
     """
     super().__init__(parent)
+    self.setFixedSize(48, 48)
+    self._palette = _theme.palette_for(_theme.detect_color_scheme())
+    """Semantic palette controlling badge fill, border, and icon tint."""
+
+  def apply_palette(self, palette: _theme.ThemePalette) -> None:
+    """Updates badge colors and schedules a repaint.
+
+    Args:
+      palette: Active dark or light theme palette.
+    """
+    self._palette = palette
+    self.update()
+
+  def paintEvent(self, _event: QtGui.QPaintEvent) -> None:
+    """Paints a translucent circular badge with the centered camera icon.
+
+    Args:
+      _event: Qt paint event (unused).
+    """
+    tmp_painter = QtGui.QPainter(self)
+    try:
+      tmp_painter.setRenderHint(QtGui.QPainter.RenderHint.Antialiasing, True)
+      tmp_bounds = QtCore.QRectF(self.rect()).adjusted(1.0, 1.0, -1.0, -1.0)
+      tmp_painter.setPen(
+          QtGui.QPen(_theme.parse_color(self._palette.accent_border), 1.0)
+      )
+      tmp_painter.setBrush(_theme.parse_color(self._palette.accent_subtle))
+      tmp_painter.drawEllipse(tmp_bounds)
+      _icons.draw_camera(
+          tmp_painter,
+          QtCore.QRectF(12.0, 12.0, 24.0, 24.0),
+          self._palette.accent,
+      )
+    finally:
+      tmp_painter.end()
+
+
+class ScenesPanelWidget(QtWidgets.QWidget):
+  """Top-level widget docked inside the Scenes panel."""
+
+  def __init__(self, parent: QtWidgets.QWidget | None = None) -> None:
+    """Builds action bar, notice banner, empty state, and card list view.
+
+    Args:
+      parent: Optional parent widget.
+    """
+    super().__init__(parent)
+    self.setObjectName("scenes_panel_body")
+    self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
+    self._palette = _theme.palette_for(_theme.detect_color_scheme())
+    """Active semantic theme palette for the panel and child icons."""
+    self._dock_widget: QtWidgets.QDockWidget | None = None
+    """Owning dock widget receiving scoped QSS once attached."""
+    self._title_bar: _ScenesDockTitleBar | None = None
+    """Custom dock header widget updated with count and theme changes."""
+
     tmp_layout = QtWidgets.QVBoxLayout(self)
-    tmp_layout.setContentsMargins(8, 8, 8, 8)
-    tmp_layout.setSpacing(6)
+    tmp_layout.setContentsMargins(0, 0, 0, 0)
+    tmp_layout.setSpacing(0)
+
+    tmp_top_container = QtWidgets.QWidget(self)
+    tmp_top_layout = QtWidgets.QVBoxLayout(tmp_top_container)
+    tmp_top_layout.setContentsMargins(10, 10, 10, 6)
+    tmp_top_layout.setSpacing(8)
 
     tmp_toolbar = QtWidgets.QHBoxLayout()
-    tmp_toolbar.setSpacing(6)
-    self.add_button = QtWidgets.QPushButton("+", self)
+    tmp_toolbar.setSpacing(8)
+    self.add_button = QtWidgets.QPushButton("New Scene", self)
     """Button creating a new numbered scene from the current view."""
     self.add_button.setObjectName("scenes_add_button")
-    self.add_button.setFixedWidth(32)
-    self.add_button.setToolTip("Save current view as a new scene")
-    tmp_toolbar.addWidget(self.add_button)
+    self.add_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.add_button.setIconSize(QtCore.QSize(14, 14))
+    self.add_button.setToolTip("Save current view as a new scene (Ctrl+F1)")
+    tmp_toolbar.addWidget(self.add_button, 1)
 
     self.update_button = QtWidgets.QPushButton("Update", self)
     """Button storing the current screen into the selected scene."""
     self.update_button.setObjectName("scenes_update_button")
     self.update_button.setEnabled(False)
+    self.update_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.update_button.setIconSize(QtCore.QSize(14, 14))
     self.update_button.setToolTip("Update selected scene with current view")
     tmp_toolbar.addWidget(self.update_button)
-    tmp_toolbar.addStretch()
-    tmp_layout.addLayout(tmp_toolbar)
+    tmp_top_layout.addLayout(tmp_toolbar)
 
-    self.notice_label = QtWidgets.QLabel(self)
-    """Inline warning banner shown when a rename is refused."""
+    self.notice_banner = QtWidgets.QFrame(self)
+    """Dismissible callout shown when a rename is refused."""
+    self.notice_banner.setObjectName("scenes_notice_banner")
+    tmp_notice_layout = QtWidgets.QHBoxLayout(self.notice_banner)
+    tmp_notice_layout.setContentsMargins(10, 8, 8, 8)
+    tmp_notice_layout.setSpacing(6)
+
+    self._notice_icon_label = QtWidgets.QLabel(self.notice_banner)
+    """Warning glyph label displayed inside the notice banner."""
+    self._notice_icon_label.setFixedSize(16, 16)
+    tmp_notice_layout.addWidget(
+        self._notice_icon_label, 0, QtCore.Qt.AlignmentFlag.AlignTop
+    )
+
+    self.notice_label = QtWidgets.QLabel(self.notice_banner)
+    """Inline warning message shown inside ``notice_banner``."""
     self.notice_label.setObjectName("scenes_notice_label")
     self.notice_label.setWordWrap(True)
-    self.notice_label.setStyleSheet("color: #c62828;")
-    self.notice_label.hide()
-    tmp_layout.addWidget(self.notice_label)
+    tmp_notice_layout.addWidget(self.notice_label, 1)
 
-    self.empty_label = QtWidgets.QLabel(
-        "No scenes yet.\nClick + to save the current view.", self
+    self.notice_dismiss_button = QtWidgets.QToolButton(self.notice_banner)
+    """Dismiss button clearing and hiding the inline warning banner."""
+    self.notice_dismiss_button.setObjectName("scenes_notice_dismiss")
+    self.notice_dismiss_button.setAutoRaise(True)
+    self.notice_dismiss_button.setFixedSize(20, 20)
+    self.notice_dismiss_button.setIconSize(QtCore.QSize(12, 12))
+    self.notice_dismiss_button.setCursor(
+        QtCore.Qt.CursorShape.PointingHandCursor
     )
-    """Placeholder hint shown while no scenes exist."""
+    self.notice_dismiss_button.setToolTip("Dismiss warning")
+    self.notice_dismiss_button.clicked.connect(self.clear_notice)
+    tmp_notice_layout.addWidget(
+        self.notice_dismiss_button, 0, QtCore.Qt.AlignmentFlag.AlignTop
+    )
+    self.notice_banner.hide()
+    self.notice_label.hide()
+    tmp_top_layout.addWidget(self.notice_banner)
+    tmp_layout.addWidget(tmp_top_container)
+
+    self.empty_state = QtWidgets.QWidget(self)
+    """Centered empty-state container shown when zero scenes exist."""
+    self.empty_state.setObjectName("scenes_empty_state")
+    tmp_empty_layout = QtWidgets.QVBoxLayout(self.empty_state)
+    tmp_empty_layout.setContentsMargins(20, 24, 20, 24)
+    tmp_empty_layout.setSpacing(8)
+    tmp_empty_layout.addStretch(1)
+
+    self._empty_badge = _EmptyBadgeWidget(self.empty_state)
+    """Circular camera badge centered above empty-state text."""
+    tmp_empty_layout.addWidget(
+        self._empty_badge, 0, QtCore.Qt.AlignmentFlag.AlignHCenter
+    )
+    tmp_empty_layout.addSpacing(4)
+
+    self.empty_label = QtWidgets.QLabel("No scenes yet", self.empty_state)
+    """Primary empty-state heading shown while zero scenes exist."""
     self.empty_label.setObjectName("scenes_empty_label")
     self.empty_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
     self.empty_label.setWordWrap(True)
-    self.empty_label.setStyleSheet("color: gray;")
-    tmp_layout.addWidget(self.empty_label, 1)
+    tmp_empty_layout.addWidget(self.empty_label)
+
+    self._empty_subtitle = QtWidgets.QLabel(
+        "Save camera angles, colors, and representations to jump back fast.",
+        self.empty_state,
+    )
+    """Descriptive helper copy explaining what scenes capture."""
+    self._empty_subtitle.setObjectName("scenes_empty_subtitle")
+    self._empty_subtitle.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    self._empty_subtitle.setWordWrap(True)
+    tmp_empty_layout.addWidget(self._empty_subtitle)
+    tmp_empty_layout.addSpacing(4)
+
+    self.empty_cta_button = QtWidgets.QPushButton(
+        "Save Current View", self.empty_state
+    )
+    """Primary empty-state CTA button creating the first scene."""
+    self.empty_cta_button.setObjectName("scenes_empty_cta")
+    self.empty_cta_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    self.empty_cta_button.setIconSize(QtCore.QSize(14, 14))
+    self.empty_cta_button.clicked.connect(self.add_button.click)
+    tmp_empty_layout.addWidget(
+        self.empty_cta_button, 0, QtCore.Qt.AlignmentFlag.AlignHCenter
+    )
+
+    self._empty_hint = QtWidgets.QLabel("or press Ctrl+F1", self.empty_state)
+    """Subtle keyboard shortcut hint below the empty-state CTA."""
+    self._empty_hint.setObjectName("scenes_empty_hint")
+    self._empty_hint.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
+    tmp_empty_layout.addWidget(self._empty_hint)
+    tmp_empty_layout.addStretch(2)
+    tmp_layout.addWidget(self.empty_state, 1)
 
     self.list_view = _ScenesListView(self)
     """List view displaying scenes with thumbnails and names."""
@@ -1616,26 +1858,104 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.list_view.hide()
     tmp_layout.addWidget(self.list_view, 1)
 
+    self.apply_theme()
+    tmp_self_ref = weakref.ref(self)
+    _theme.connect_scheme_changed(
+        lambda scheme: _apply_theme_if_alive(tmp_self_ref, scheme)
+    )
+
+  def sizeHint(self) -> QtCore.QSize:
+    """Suggests a comfortable docked width for 16:9 scene cards.
+
+    Returns:
+      Preferred size of ``276 x 460``.
+    """
+    return QtCore.QSize(276, 460)
+
+  def attach_dock_widget(
+      self,
+      dock_widget: QtWidgets.QDockWidget,
+      title_bar: _ScenesDockTitleBar,
+  ) -> None:
+    """Links the owning dock widget and custom header bar for scoped styling.
+
+    Args:
+      dock_widget: Dock container created by ``pymol3.ui.add_dock_panel``.
+      title_bar: Custom header bar mounted on ``dock_widget``.
+    """
+    self._dock_widget = dock_widget
+    self._title_bar = title_bar
+    self.apply_theme()
+
+  def set_scene_count(self, count: int) -> None:
+    """Updates the header badge count when scenes are added or removed.
+
+    Args:
+      count: Active scene count in PyMOL.
+    """
+    if self._title_bar is not None:
+      self._title_bar.set_count(count)
+
+  def apply_theme(self, scheme: str | None = None) -> None:
+    """Applies dark or light tokens, vector icons, and scoped QSS live.
+
+    Args:
+      scheme: Optional explicit ``DARK``/``LIGHT`` scheme; auto-detected when
+        None.
+    """
+    tmp_resolved = _theme.detect_color_scheme() if scheme is None else scheme
+    tmp_palette = _theme.palette_for(tmp_resolved)
+    self._palette = tmp_palette
+    tmp_stylesheet = _theme.build_scenes_panel_stylesheet(tmp_palette)
+    if self._dock_widget is not None:
+      self._dock_widget.setStyleSheet(tmp_stylesheet)
+    else:
+      self.setStyleSheet(tmp_stylesheet)
+    if self._title_bar is not None:
+      self._title_bar.apply_palette(tmp_palette)
+    self._empty_badge.apply_palette(tmp_palette)
+    self.list_view.apply_palette(tmp_palette)
+    self.add_button.setIcon(
+        _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
+    )
+    self.empty_cta_button.setIcon(
+        _icons.make_icon(_icons.draw_plus, 14, tmp_palette.text_on_accent)
+    )
+    self.update_button.setIcon(
+        _icons.make_icon(_icons.draw_refresh, 14, tmp_palette.text_primary)
+    )
+    self._notice_icon_label.setPixmap(
+        _icons.make_icon(_icons.draw_warning, 16, tmp_palette.danger).pixmap(
+            16, 16
+        )
+    )
+    self.notice_dismiss_button.setIcon(
+        _icons.make_icon(_icons.draw_close, 12, tmp_palette.danger)
+    )
+
   def show_notice(self, message: str) -> None:
-    """Displays an inline validation notice below the panel toolbar.
+    """Displays an inline validation notice banner below the panel toolbar.
 
     Args:
       message: Explanation shown to the user.
     """
     self.notice_label.setText(message)
     self.notice_label.show()
+    self.notice_banner.show()
 
   def clear_notice(self) -> None:
     """Hides any previously displayed validation notice."""
     self.notice_label.clear()
     self.notice_label.hide()
+    self.notice_banner.hide()
 
   def set_empty(self, is_empty: bool) -> None:
-    """Toggles between the empty-state hint and the scenes list view.
+    """Toggles between the empty-state view and the scenes card list.
 
     Args:
       is_empty: True when PyMOL currently defines zero scenes.
     """
+    self.empty_state.setVisible(is_empty)
     self.empty_label.setVisible(is_empty)
     self.list_view.setVisible(not is_empty)
 
@@ -1845,6 +2165,7 @@ class ScenesController:
     self._dirty_scenes = False
     tmp_reset = self._model.set_entries(tmp_entries, tmp_current)
     self._widget.set_empty(not tmp_names)
+    self._widget.set_scene_count(len(tmp_names))
     if tmp_reset and tmp_selected is not None:
       self._select_scene(tmp_selected)
     self._update_buttons()
@@ -2008,4 +2329,9 @@ def install(window: QtWidgets.QMainWindow) -> ScenesController:
       panel_id=scenes.PANEL_ID,
       visible=False,
   )
+  tmp_dock_widget = tmp_dock_panel.dock_widget
+  tmp_dock_widget.setMinimumWidth(236)
+  tmp_title_bar = _ScenesDockTitleBar(scenes.PANEL_TITLE, tmp_dock_widget)
+  tmp_dock_widget.setTitleBarWidget(tmp_title_bar)
+  tmp_widget.attach_dock_widget(tmp_dock_widget, tmp_title_bar)
   return ScenesController(window, tmp_cmd, tmp_widget, tmp_dock_panel)
