@@ -208,6 +208,34 @@ def test_scoped_stylesheets_never_use_unscoped_global_selectors():
             assert tmp_cleaned.startswith(tmp_prefix), tmp_cleaned
 
 
+def test_brand_accent_is_crimson_with_accessible_contrast():
+  """Primary brand accent is #9B0034 with accessible card/header contrast."""
+  from pymol3 import _theme
+
+  for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
+    assert tmp_palette.accent == "#9B0034"
+    tmp_on_accent = qt.QtGui.QColor(tmp_palette.text_on_accent)
+    tmp_accent = qt.QtGui.QColor(tmp_palette.accent)
+    tmp_accent_text = qt.QtGui.QColor(tmp_palette.accent_text)
+    tmp_card = qt.QtGui.QColor(tmp_palette.surface_card)
+    tmp_header = qt.QtGui.QColor(tmp_palette.surface_header)
+    assert _contrast_ratio(tmp_on_accent, tmp_accent) >= 4.5
+    assert _contrast_ratio(tmp_accent_text, tmp_card) >= 4.5
+    assert _contrast_ratio(tmp_accent_text, tmp_header) >= 4.5
+
+
+def test_stylesheets_use_integer_pixel_metrics_and_matched_button_heights():
+  """Scoped stylesheets avoid fractional pixel sizes and align CTA heights."""
+  from pymol3 import _theme
+
+  for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
+    tmp_panel_css = _theme.build_scenes_panel_stylesheet(tmp_palette)
+    assert re.search(r"\d+\.\d+px", tmp_panel_css) is None
+    assert "height: 30px;" in tmp_panel_css
+    assert "border: 1px solid" in tmp_panel_css
+    assert tmp_palette.accent_text in tmp_panel_css
+
+
 def _count_opaque_pixels(image: qt.QtGui.QImage) -> int:
   """Counts pixels with non-zero alpha inside ``image``.
 

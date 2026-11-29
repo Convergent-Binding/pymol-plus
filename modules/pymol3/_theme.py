@@ -31,9 +31,10 @@ class ThemePalette:
     border_subtle: Hairline card and divider border.
     border_strong: Hovered card and secondary button border.
     border_thumbnail: Subtle 1 px frame around scene thumbnails.
-    accent: Primary PyMOL lavender-indigo accent.
+    accent: Primary PyMOL+ brand accent (#9B0034).
     accent_hover: Hovered primary accent.
     accent_pressed: Pressed primary accent.
+    accent_text: High-contrast accent text and icon color on card/header.
     accent_subtle: Soft translucent accent tint for active cards and pills.
     accent_border: Accent border on active cards.
     focus_ring: Keyboard selection outline distinct from active scene tint.
@@ -62,6 +63,7 @@ class ThemePalette:
   accent: str
   accent_hover: str
   accent_pressed: str
+  accent_text: str
   accent_subtle: str
   accent_border: str
   focus_ring: str
@@ -88,12 +90,13 @@ DARK_PALETTE = ThemePalette(
     border_subtle="#2E3342",
     border_strong="#40475C",
     border_thumbnail="rgba(255, 255, 255, 0.12)",
-    accent="#8F85FF",
-    accent_hover="#A299FF",
-    accent_pressed="#7A6FF0",
-    accent_subtle="rgba(143, 133, 255, 0.16)",
-    accent_border="rgba(143, 133, 255, 0.58)",
-    focus_ring="#6B7894",
+    accent="#9B0034",
+    accent_hover="#B8003E",
+    accent_pressed="#7D002A",
+    accent_text="#FF6B93",
+    accent_subtle="rgba(155, 0, 52, 0.22)",
+    accent_border="rgba(214, 40, 96, 0.68)",
+    focus_ring="#7A7F8E",
     text_primary="#ECEFF6",
     text_secondary="#969FB4",
     text_muted="#666F85",
@@ -118,12 +121,13 @@ LIGHT_PALETTE = ThemePalette(
     border_subtle="#E2E5EE",
     border_strong="#C7CDDC",
     border_thumbnail="rgba(15, 23, 42, 0.14)",
-    accent="#6358E1",
-    accent_hover="#5347D4",
-    accent_pressed="#473CC0",
-    accent_subtle="rgba(99, 88, 225, 0.11)",
-    accent_border="rgba(99, 88, 225, 0.48)",
-    focus_ring="#7A85A0",
+    accent="#9B0034",
+    accent_hover="#B5003D",
+    accent_pressed="#7D002A",
+    accent_text="#9B0034",
+    accent_subtle="rgba(155, 0, 52, 0.10)",
+    accent_border="rgba(155, 0, 52, 0.48)",
+    focus_ring="#848A99",
     text_primary="#171A23",
     text_secondary="#5D657A",
     text_muted="#8B93A7",
@@ -298,14 +302,17 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"}}\n"
       f"#pymol3_panel_scenes QLabel#scenes_title_label {{\n"
       f"  color: {palette.text_primary};\n"
-      f"  font-size: 12.5px;\n"
+      f"  font-size: 13px;\n"
       f"  font-weight: 600;\n"
       f"}}\n"
       f"#pymol3_panel_scenes QLabel#scenes_count_pill {{\n"
       f"  background-color: {palette.accent_subtle};\n"
-      f"  color: {palette.accent};\n"
+      f"  color: {palette.accent_text};\n"
       f"  border-radius: 9px;\n"
-      f"  padding: 1px 7px;\n"
+      f"  min-width: 20px;\n"
+      f"  min-height: 18px;\n"
+      f"  max-height: 18px;\n"
+      f"  padding: 0px 6px;\n"
       f"  font-size: 11px;\n"
       f"  font-weight: 600;\n"
       f"}}\n"
@@ -318,32 +325,49 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"#pymol3_panel_scenes QWidget#scenes_title_bar QToolButton:hover {{\n"
       f"  background-color: {palette.surface_card_hover};\n"
       f"}}\n"
-      f"#pymol3_panel_scenes QPushButton#scenes_add_button,\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  color: {palette.text_on_accent};\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"  border-radius: 7px;\n"
+      f"  height: 30px;\n"
+      f"  min-height: 30px;\n"
+      f"  max-height: 30px;\n"
+      f"  padding: 0px 12px;\n"
+      f"  font-size: 12px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
       f"#pymol3_panel_scenes QPushButton#scenes_empty_cta {{\n"
       f"  background-color: {palette.accent};\n"
       f"  color: {palette.text_on_accent};\n"
-      f"  border: none;\n"
+      f"  border: 1px solid {palette.accent};\n"
       f"  border-radius: 7px;\n"
-      f"  min-height: 28px;\n"
-      f"  padding: 3px 11px;\n"
+      f"  height: 32px;\n"
+      f"  min-height: 32px;\n"
+      f"  max-height: 32px;\n"
+      f"  padding: 0px 16px;\n"
       f"  font-size: 12px;\n"
       f"  font-weight: 600;\n"
       f"}}\n"
       f"#pymol3_panel_scenes QPushButton#scenes_add_button:hover,\n"
       f"#pymol3_panel_scenes QPushButton#scenes_empty_cta:hover {{\n"
       f"  background-color: {palette.accent_hover};\n"
+      f"  border-color: {palette.accent_hover};\n"
       f"}}\n"
       f"#pymol3_panel_scenes QPushButton#scenes_add_button:pressed,\n"
       f"#pymol3_panel_scenes QPushButton#scenes_empty_cta:pressed {{\n"
       f"  background-color: {palette.accent_pressed};\n"
+      f"  border-color: {palette.accent_pressed};\n"
       f"}}\n"
       f"#pymol3_panel_scenes QPushButton#scenes_update_button {{\n"
       f"  background-color: {palette.surface_card};\n"
       f"  color: {palette.text_primary};\n"
       f"  border: 1px solid {palette.border_strong};\n"
       f"  border-radius: 7px;\n"
-      f"  min-height: 28px;\n"
-      f"  padding: 3px 10px;\n"
+      f"  height: 30px;\n"
+      f"  min-height: 30px;\n"
+      f"  max-height: 30px;\n"
+      f"  padding: 0px 12px;\n"
       f"  font-size: 12px;\n"
       f"  font-weight: 500;\n"
       f"}}\n"
@@ -363,7 +387,7 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"#pymol3_panel_scenes QLabel#scenes_notice_label {{\n"
       f"  background-color: transparent;\n"
       f"  color: {palette.danger};\n"
-      f"  font-size: 11.5px;\n"
+      f"  font-size: 12px;\n"
       f"}}\n"
       f"#pymol3_panel_scenes QToolButton#scenes_notice_dismiss {{\n"
       f"  background-color: transparent;\n"
@@ -384,7 +408,7 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"}}\n"
       f"#pymol3_panel_scenes QLabel#scenes_empty_subtitle {{\n"
       f"  color: {palette.text_secondary};\n"
-      f"  font-size: 11.5px;\n"
+      f"  font-size: 12px;\n"
       f"}}\n"
       f"#pymol3_panel_scenes QLabel#scenes_empty_hint {{\n"
       f"  color: {palette.text_muted};\n"
@@ -425,10 +449,10 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"#pymol3_panel_scenes QLineEdit#scenes_inline_editor {{\n"
       f"  background-color: {palette.surface_input};\n"
       f"  color: {palette.text_primary};\n"
-      f"  border: 1.5px solid {palette.accent};\n"
+      f"  border: 1px solid {palette.accent_border};\n"
       f"  border-radius: 6px;\n"
-      f"  padding: 1px 6px;\n"
-      f"  font-size: 12.5px;\n"
+      f"  padding: 0px 6px;\n"
+      f"  font-size: 13px;\n"
       f"  selection-background-color: {palette.accent};\n"
       f"  selection-color: {palette.text_on_accent};\n"
       f"}}\n"

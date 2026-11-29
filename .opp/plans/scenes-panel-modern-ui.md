@@ -61,12 +61,13 @@ graph TD
 | `border_subtle` | `#2E3342` | `#E2E5EE` | Card resting border, hairline dividers |
 | `border_strong` | `#40475C` | `#C7CDDC` | Card hover border, secondary button border |
 | `border_thumbnail` | `rgba(255,255,255,0.12)` | `rgba(15,23,42,0.14)` | Crisp `1 px` thumbnail inner frame |
-| `accent` | `#8F85FF` | `#6358E1` | PyMOL lavender-indigo primary CTA, active bar, drop line |
-| `accent_hover` | `#A299FF` | `#5347D4` | Primary button hover |
-| `accent_pressed` | `#7A6FF0` | `#473CC0` | Primary button pressed |
-| `accent_subtle` | `rgba(143,133,255,0.15)` | `rgba(99,88,225,0.10)` | Active scene card fill tint & count pill |
-| `accent_border` | `rgba(143,133,255,0.55)` | `rgba(99,88,225,0.45)` | Active scene card `1.5 px` border |
-| `focus_ring` | `#6B7894` | `#7A85A0` | Keyboard selection ring |
+| `accent` | `#9B0034` | `#9B0034` | PyMOL+ crimson primary CTA, active bar, drop line |
+| `accent_hover` | `#B8003E` | `#B5003D` | Primary button hover |
+| `accent_pressed` | `#7D002A` | `#7D002A` | Primary button pressed |
+| `accent_text` | `#FF6B93` | `#9B0034` | Accessible accent text and badge icons on card/header |
+| `accent_subtle` | `rgba(155,0,52,0.22)` | `rgba(155,0,52,0.10)` | Active scene card fill tint & count pill |
+| `accent_border` | `rgba(214,40,96,0.68)` | `rgba(155,0,52,0.48)` | Active scene card `1.5 px` border |
+| `focus_ring` | `#7A7F8E` | `#848A99` | Keyboard selection ring |
 | `text_primary` | `#ECEFF6` | `#171A23` | Scene names, header title, menu items |
 | `text_secondary` | `#969FB4` | `#5D657A` | `#n` index, message snippet, empty hint |
 | `text_muted` | `#666F85` | `#8B93A7` | Drag grip dots, disabled labels, shortcut hint |
