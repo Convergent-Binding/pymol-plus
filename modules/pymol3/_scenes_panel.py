@@ -11,6 +11,7 @@ from collections.abc import Callable
 import pymol.Qt
 from pymol3 import _icons
 from pymol3 import _theme
+from pymol3 import app
 from pymol3 import scenes
 from pymol3 import ui
 
@@ -28,6 +29,9 @@ SETTING_SCENES_CHANGED = 254
 
 SETTING_SCENE_CURRENT_NAME = 396
 """PyMOL setting index holding the currently recalled scene key."""
+
+SETTING_SCENE_BUTTONS = 599
+"""PyMOL setting index controlling the OpenGL scene buttons overlay."""
 
 THUMBNAIL_WIDTH = 96
 """Width in pixels of rendered scene thumbnails (16:9 ratio)."""
@@ -2773,6 +2777,8 @@ class ScenesController:
     """Whether the panel has ever been visible during this run."""
     self._dirty_scenes = False
     """Whether ``scenes_changed`` fired since the last sync."""
+    self._suppressing_scene_buttons = False
+    """Re-entrancy guard while disabling ``scene_buttons``."""
 
     self._widget.list_view.setModel(self._model)
     self._model.set_rename_handler(self.rename_scene)
@@ -2796,6 +2802,9 @@ class ScenesController:
         self._on_visibility_changed
     )
     self._register_setting_callbacks()
+    self._suppress_scene_buttons()
+    self._hide_scene_buttons_menu_action()
+    _install_popup_menu_filter()
 
   def _register_setting_callbacks(self) -> None:
     """Subscribes to PyMOL's scene setting callbacks on the main window."""
@@ -2806,6 +2815,43 @@ class ScenesController:
     tmp_callbacks[SETTING_SCENE_CURRENT_NAME].append(
         self._on_current_scene_changed
     )
+    tmp_callbacks[SETTING_SCENE_BUTTONS].append(self._on_scene_buttons_changed)
+
+  def _suppress_scene_buttons(self) -> None:
+    """Forces PyMOL's OpenGL ``scene_buttons`` setting off in the new GUI."""
+    if self._suppressing_scene_buttons:
+      return
+    tmp_getter = getattr(self._cmd, "get_setting_boolean", None)
+    if not callable(tmp_getter) or not tmp_getter("scene_buttons"):
+      return
+    self._suppressing_scene_buttons = True
+    try:
+      self._cmd.set("scene_buttons", 0, quiet=1)
+    finally:
+      self._suppressing_scene_buttons = False
+
+  def _on_scene_buttons_changed(self, value: object) -> None:
+    """Re-disables OpenGL scene buttons whenever PyMOL enables them.
+
+    Args:
+      value: New ``scene_buttons`` setting value.
+    """
+    if value:
+      self._suppress_scene_buttons()
+
+  def _hide_scene_buttons_menu_action(self) -> None:
+    """Hides and disables ``Scene -> Buttons`` in the Qt menu bar."""
+    tmp_menus = getattr(self._window, "menudict", None)
+    if not isinstance(tmp_menus, dict):
+      return
+    tmp_scene_menu = tmp_menus.get("Scene")
+    if not isinstance(tmp_scene_menu, QtWidgets.QMenu):
+      return
+    for tmp_action in tmp_scene_menu.actions():
+      tmp_label = tmp_action.text().replace("&", "").strip()
+      if tmp_action.isCheckable() and tmp_label == "Buttons":
+        tmp_action.setVisible(False)
+        tmp_action.setEnabled(False)
 
   def _is_interacting(self) -> bool:
     """Returns True while the user is renaming or dragging a scene row.
@@ -2920,6 +2966,7 @@ class ScenesController:
       refresh_thumbnails: True to fetch thumbnails for all scenes again.
       auto_open: True to auto-open the panel once if scenes are non-empty.
     """
+    self._suppress_scene_buttons()
     tmp_names = list(self._cmd.get_scene_list() or ())
     tmp_current = str(self._cmd.get("scene_current_name") or "")
     tmp_selected = self._selected_scene_name()
@@ -2949,8 +2996,10 @@ class ScenesController:
 
   def on_tick(self) -> None:
     """Runs on PyMOL's 500 ms timer to catch unnotified scene changes."""
+    self._suppress_scene_buttons()
     if self._is_interacting():
       return
+    self._suppress_scene_buttons()
     tmp_names = list(self._cmd.get_scene_list() or ())
     tmp_current = str(self._cmd.get("scene_current_name") or "")
     tmp_needs_retry = any(
@@ -3074,6 +3123,45 @@ class ScenesController:
     self._widget.list_view.setCurrentIndex(
         self._model.index(destination_row, 0)
     )
+
+
+def _install_popup_menu_filter() -> None:
+  """Hides the viewport ``buttons`` toggle in PyMOL's scene popup menu.
+
+  Wraps ``pymol.menu.scene_main`` idempotently so that when ``app.style()``
+  is ``app.NEW``, the OpenGL ``buttons`` entry (and any trailing separator)
+  is omitted while leaving the classic GUI unchanged.
+  """
+  tmp_menu_module = importlib.import_module("pymol.menu")
+  tmp_original = getattr(tmp_menu_module, "scene_main", None)
+  if tmp_original is None or getattr(
+      tmp_original, "_pymol3_buttons_filtered", False
+  ):
+    return
+
+  def _filtered_scene_main(self_cmd):
+    """Filters ``buttons`` from ``scene_main`` when the new GUI is active.
+
+    Args:
+      self_cmd: PyMOL command instance passed by the popup menu builder.
+
+    Returns:
+      Menu item list with ``buttons`` removed in the new GUI.
+    """
+    tmp_items = list(tmp_original(self_cmd))
+    if app.style() != app.NEW:
+      return tmp_items
+    tmp_filtered = [
+        tmp_item
+        for tmp_item in tmp_items
+        if not (len(tmp_item) >= 2 and tmp_item[1] == "buttons")
+    ]
+    while tmp_filtered and tmp_filtered[-1][0] == 0:
+      tmp_filtered.pop()
+    return tmp_filtered
+
+  _filtered_scene_main._pymol3_buttons_filtered = True
+  tmp_menu_module.scene_main = _filtered_scene_main
 
 
 def install(window: QtWidgets.QMainWindow) -> ScenesController:

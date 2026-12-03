@@ -8,6 +8,7 @@ import sys
 import pytest
 
 import pymol.cmd
+import pymol.menu
 from pymol3 import _scenes_panel
 from pymol3 import app
 from pymol3 import scenes
@@ -883,3 +884,55 @@ def test_scenes_changed_callback_preserves_inline_editor_and_drag_state(
   tmp_view.setState(qt.QtWidgets.QAbstractItemView.State.NoState)
   _fire_update_feedback(scene_window)
   assert tmp_model.names() == ["Draft name", "002", "003", "004"]
+
+
+def test_new_gui_disables_opengl_scene_buttons_and_menu_toggles(
+    scene_window,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+  """Keeps PyMOL's OpenGL scene-number overlay disabled in the new GUI.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Switches GUI style temporarily to check classic menu parity.
+  """
+  assert pymol.cmd.get_setting_boolean("scene_buttons") is True
+  tmp_scene_menu = scene_window.menudict["Scene"]
+  tmp_buttons_action = tmp_scene_menu.addAction("Buttons")
+  tmp_buttons_action.setCheckable(True)
+  tmp_buttons_action.setChecked(True)
+
+  app.start(scene_window)
+  app.ready(scene_window)
+
+  assert pymol.cmd.get_setting_boolean("scene_buttons") is False
+  assert not tmp_buttons_action.isVisible()
+  assert not tmp_buttons_action.isEnabled()
+
+  pymol.cmd.scene("new", "store")
+  app.tick(scene_window, ())
+  assert pymol.cmd.get_setting_boolean("scene_buttons") is False
+
+  pymol.cmd.set("scene_buttons", 1)
+  for tmp_callback in scene_window.setting_callbacks[
+      _scenes_panel.SETTING_SCENE_BUTTONS
+  ]:
+    tmp_callback(1)
+  assert pymol.cmd.get_setting_boolean("scene_buttons") is False
+
+  pymol.cmd.reinitialize()
+  assert pymol.cmd.get_setting_boolean("scene_buttons") is True
+  app.tick(scene_window, ())
+  assert pymol.cmd.get_setting_boolean("scene_buttons") is False
+
+  tmp_new_items = pymol.menu.scene_main(pymol.cmd)
+  assert "buttons" not in [
+      tmp_item[1] for tmp_item in tmp_new_items if len(tmp_item) >= 2
+  ]
+  assert tmp_new_items[-1][0] != 0
+
+  monkeypatch.setattr(app, "style", lambda: app.CLASSIC)
+  tmp_classic_items = pymol.menu.scene_main(pymol.cmd)
+  assert "buttons" in [
+      tmp_item[1] for tmp_item in tmp_classic_items if len(tmp_item) >= 2
+  ]

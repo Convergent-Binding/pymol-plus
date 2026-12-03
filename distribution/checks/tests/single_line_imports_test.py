@@ -5,8 +5,9 @@ import pathlib
 import subprocess
 import unittest
 
-import checks
 from python.runfiles import runfiles
+
+import checks
 
 
 def _resolve_runfiles(environment_key: str) -> list[pathlib.Path]:
@@ -118,6 +119,7 @@ class RepositorySingleLineImportsTest(unittest.TestCase):
         str(tmp_root_configs[0]),
         *[str(tmp_path) for tmp_path in tmp_pymol3_files],
       ],
+      cwd=tmp_root_configs[0].parent,
       capture_output=True,
       encoding="utf-8",
       errors="replace",
@@ -138,6 +140,7 @@ class RepositorySingleLineImportsTest(unittest.TestCase):
         str(tmp_dist_configs[0]),
         *[str(tmp_path) for tmp_path in tmp_dist_files],
       ],
+      cwd=tmp_dist_configs[0].parent,
       capture_output=True,
       encoding="utf-8",
       errors="replace",
