@@ -9,8 +9,7 @@ import sys
 import pytest
 
 from pymol3 import app
-
-from ..pymol3_ui import qt_binding
+from tests.pymol3_ui import qt_binding
 
 # Skips this module without a Qt binding, unless the setup requires one.
 qt = qt_binding.import_qt()

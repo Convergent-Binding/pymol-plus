@@ -20,7 +20,9 @@ _RUFF_SETTINGS = (
   "indent-width = 2\n"
   'extend-exclude = ["edited"]\n'
   "[tool.ruff.lint]\n"
-  'extend-select = ["I"]\n'
+  'extend-select = ["I", "TID252"]\n'
+  "[tool.ruff.lint.flake8-tidy-imports]\n"
+  'ban-relative-imports = "all"\n'
   "[tool.ruff.lint.isort]\n"
   "force-single-line = true\n"
   "lines-after-imports = 2\n"
@@ -248,7 +250,9 @@ class MainTest(unittest.TestCase):
       "indent-width = 2\n"
       'src = ["modules"]\n'
       "[tool.ruff.lint]\n"
-      'select = ["E4", "E7", "E9", "F", "I"]\n'
+      'select = ["E4", "E7", "E9", "F", "I", "TID252"]\n'
+      "[tool.ruff.lint.flake8-tidy-imports]\n"
+      'ban-relative-imports = "all"\n'
       "[tool.ruff.lint.isort]\n"
       "force-single-line = true\n"
       'known-first-party = ["pymol3"]\n',
@@ -267,6 +271,10 @@ class MainTest(unittest.TestCase):
       "tests/pymol3_demo/test_demo.py",
       "from pymol3 import app, ui\n\nprint(app, ui)\n",
     )
+    self._write(
+      "tests/pymol3_demo/test_rel.py",
+      "from ..pymol3_ui import qt_binding\n\nprint(qt_binding)\n",
+    )
 
     tmp_status, tmp_output = self._main()
 
@@ -274,6 +282,10 @@ class MainTest(unittest.TestCase):
     self.assertIn("distribution/tool.py:1:", tmp_output)
     self.assertIn("modules/pymol3/demo.py:1:", tmp_output)
     self.assertIn("tests/pymol3_demo/test_demo.py:1:", tmp_output)
+    self.assertIn("tests/pymol3_demo/test_rel.py:1:", tmp_output)
+    self.assertIn("TID252", tmp_output)
+
+    (self.root / "tests" / "pymol3_demo" / "test_rel.py").unlink()
 
     tmp_fix_output = io.StringIO()
     with contextlib.redirect_stdout(tmp_fix_output):

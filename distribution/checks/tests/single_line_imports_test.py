@@ -78,6 +78,23 @@ class SingleLineImportsUnitTest(unittest.TestCase):
       ],
     )
 
+  def test_flags_relative_imports(self) -> None:
+    """Relative imports using single or parent dots are flagged."""
+    tmp_source = (
+      "from . import helper\n"
+      "from ..pymol3_ui import qt_binding\n\n"
+      "def inner() -> None:\n"
+      "  from .. import sibling\n"
+    )
+    self.assertEqual(
+      checks.single_line_import_violations(tmp_source),
+      [
+        (1, "relative imports are not allowed; use absolute imports"),
+        (2, "relative imports are not allowed; use absolute imports"),
+        (5, "relative imports are not allowed; use absolute imports"),
+      ],
+    )
+
 
 class RepositorySingleLineImportsTest(unittest.TestCase):
   """Checks repository files with both AST inspection and pinned Ruff."""

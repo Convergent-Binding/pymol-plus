@@ -13,8 +13,7 @@ from pymol3 import _scenes_panel
 from pymol3 import app
 from pymol3 import scenes
 from pymol3 import ui
-
-from ..pymol3_ui import qt_binding
+from tests.pymol3_ui import qt_binding
 
 qt = qt_binding.import_qt()
 """The Qt binding PyMOL found."""

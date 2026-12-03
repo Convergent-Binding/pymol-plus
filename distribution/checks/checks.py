@@ -150,7 +150,7 @@ def _tracked_files(root: pathlib.Path) -> list[str]:
 
 
 def single_line_import_violations(source: str) -> list[tuple[int, str]]:
-  """Finds imports spanning multiple lines or naming multiple items.
+  """Finds non-single-line, multi-name, or relative import statements.
 
   Args:
     source: Python source text to inspect.
@@ -168,6 +168,11 @@ def single_line_import_violations(source: str) -> list[tuple[int, str]]:
       tmp_violations.append((
         tmp_node.lineno,
         "only single-line imports of one name are allowed",
+      ))
+    if isinstance(tmp_node, ast.ImportFrom) and tmp_node.level > 0:
+      tmp_violations.append((
+        tmp_node.lineno,
+        "relative imports are not allowed; use absolute imports",
       ))
   return sorted(tmp_violations)
 

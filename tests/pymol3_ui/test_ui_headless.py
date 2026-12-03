@@ -11,8 +11,7 @@ import pymol
 import pymol.gui
 from pymol import plugins
 from pymol3 import ui
-
-from . import qt_binding
+from tests.pymol3_ui import qt_binding
 
 
 def test_import_needs_no_qt_binding():

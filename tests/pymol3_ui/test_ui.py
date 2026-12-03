@@ -7,8 +7,7 @@ import pytest
 
 import pymol
 from pymol3 import ui
-
-from . import qt_binding
+from tests.pymol3_ui import qt_binding
 
 # Skips this module without a Qt binding, unless the setup requires one;
 # the fixtures make the window.

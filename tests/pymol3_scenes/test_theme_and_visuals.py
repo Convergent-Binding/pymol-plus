@@ -9,7 +9,7 @@ import re
 import subprocess
 import sys
 
-from ..pymol3_ui import qt_binding
+from tests.pymol3_ui import qt_binding
 
 qt = qt_binding.import_qt()
 """The Qt binding PyMOL found."""

@@ -29,8 +29,11 @@ indent-width = 2
 extend-exclude = ["edited"]
 
 [tool.ruff.lint]
-# Also checks the import order (isort)
-extend-select = ["I"]
+# Also checks the import order (isort) and bans relative imports
+extend-select = ["I", "TID252"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
 force-single-line = true
