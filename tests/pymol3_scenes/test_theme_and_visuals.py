@@ -1159,7 +1159,9 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   assert 18 <= tmp_title_bar.count_label.width() <= 24
   assert tmp_title_bar.count_label.height() == 18
   assert tmp_widget.empty_cta_button.height() == 28
-  assert tmp_widget.empty_cta_button.sizeHint().width() < 200
+  assert (
+      tmp_widget.empty_cta_button.sizeHint().width() < tmp_dock.width() - 40
+  )
 
   tmp_widget.add_button.click()
   tmp_title_font = tmp_widget.list_view.font()
@@ -1179,7 +1181,10 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
     )
     assert tmp_add_top >= tmp_title_bottom + 6
     assert tmp_widget.add_button.height() == 28
-    assert tmp_widget.add_button.width() < 160
+    assert tmp_widget.add_button.width() <= (
+        tmp_widget.add_button.sizeHint().width() + 2
+    )
+    assert tmp_widget.add_button.width() < tmp_dock.width() - 80
     assert tmp_widget.add_button.geometry().left() == 10
     tmp_row_rectangle = qt.QtCore.QRect(
         0, 0, tmp_widget.list_view.viewport().width(), _scenes_panel.ROW_HEIGHT
