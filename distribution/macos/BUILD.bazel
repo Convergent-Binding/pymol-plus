@@ -141,3 +141,9 @@ macos_dmg(
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:macos"],
 )
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)

@@ -33,4 +33,5 @@ extend-exclude = ["edited"]
 extend-select = ["I"]
 
 [tool.ruff.lint.isort]
+force-single-line = true
 lines-after-imports = 2

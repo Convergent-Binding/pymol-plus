@@ -61,3 +61,9 @@ py_test(
         "@pymol_pip//pytest",
     ],
 )
+
+filegroup(
+    name = "pymol3_test_srcs",
+    srcs = glob(["pymol3_*/**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)

@@ -8,7 +8,6 @@ from collections.abc import Callable
 import pymol.Qt
 from pymol3 import _theme
 
-
 QtCore = pymol.Qt.QtCore
 """QtCore module from PyMOL's active Qt binding."""
 

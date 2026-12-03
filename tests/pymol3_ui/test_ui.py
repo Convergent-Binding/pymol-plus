@@ -6,7 +6,6 @@ import threading
 import pytest
 
 import pymol
-
 from pymol3 import ui
 
 from . import qt_binding

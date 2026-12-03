@@ -14,7 +14,6 @@ from pymol3 import _theme
 from pymol3 import scenes
 from pymol3 import ui
 
-
 QtCore = pymol.Qt.QtCore
 """QtCore module from PyMOL's active Qt binding."""
 

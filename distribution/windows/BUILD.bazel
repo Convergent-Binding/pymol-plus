@@ -117,3 +117,9 @@ py_test(
     target_compatible_with = ["@platforms//os:windows"],
     deps = [":run_iscc_lib"],
 )
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)

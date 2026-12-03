@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 
 from pymol3 import app
 
-
 if TYPE_CHECKING:
   from pymol.Qt import QtWidgets
 

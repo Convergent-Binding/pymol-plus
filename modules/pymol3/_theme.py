@@ -7,7 +7,6 @@ import dataclasses
 import importlib
 from collections.abc import Callable
 
-
 DARK = "dark"
 """Identifier for the dark color scheme."""
 
