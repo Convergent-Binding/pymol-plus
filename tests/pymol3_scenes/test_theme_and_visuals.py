@@ -1320,19 +1320,16 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   tmp_title_bar = tmp_dock.titleBarWidget()
 
   assert not hasattr(tmp_widget, "update_button")
-  assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
+  assert not hasattr(tmp_title_bar, "float_button")
+  assert (
+      tmp_dock.features()
+      == qt.QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable
+  )
   assert bool(tmp_title_bar.close_button.toolTip())
   assert "Ctrl+Alt+S" in tmp_widget.add_button.toolTip()
   assert "Ctrl+Alt+S" in tmp_widget.empty_cta_button.toolTip()
   assert "Ctrl+Alt+S" in tmp_widget._empty_hint.text()
   assert bool(tmp_widget.notice_dismiss_button.toolTip())
-
-  tmp_dock.setFloating(True)
-  qt.QtWidgets.QApplication.processEvents()
-  assert tmp_title_bar.float_button.toolTip() == "Dock Scenes panel"
-  tmp_dock.setFloating(False)
-  qt.QtWidgets.QApplication.processEvents()
-  assert tmp_title_bar.float_button.toolTip() == "Float Scenes panel"
 
   tmp_dock.show()
   qt.QtWidgets.QApplication.processEvents()

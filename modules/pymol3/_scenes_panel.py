@@ -2171,7 +2171,7 @@ class _PanelTooltipFilter(QtCore.QObject):
 
 
 class _ScenesDockTitleBar(QtWidgets.QWidget):
-  """Compact custom dock title bar with live scene count pill and actions."""
+  """Compact custom dock title bar with live scene count pill and close."""
 
   def __init__(
       self,
@@ -2182,11 +2182,11 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
 
     Args:
       title: Dock panel display title.
-      dock_widget: Owning ``QDockWidget`` controlled by float/close actions.
+      dock_widget: Owning ``QDockWidget`` controlled by close action.
     """
     super().__init__(dock_widget)
     self._dock_widget = dock_widget
-    """Owning QDockWidget toggled by header buttons."""
+    """Owning QDockWidget closed by the header button."""
     self.setObjectName("scenes_title_bar")
     self.setAttribute(QtCore.Qt.WidgetAttribute.WA_StyledBackground, True)
     self.setMinimumHeight(36)
@@ -2210,18 +2210,6 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     self.count_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
     tmp_layout.addWidget(self.count_label)
     tmp_layout.addStretch()
-
-    self.float_button = QtWidgets.QToolButton(self)
-    """Header tool button toggling docked vs. floating state."""
-    self.float_button.setObjectName("scenes_float_button")
-    self.float_button.setAutoRaise(True)
-    self.float_button.setFixedSize(24, 24)
-    self.float_button.setIconSize(QtCore.QSize(14, 14))
-    self.float_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
-    self._sync_float_tooltip(self._dock_widget.isFloating())
-    self._dock_widget.topLevelChanged.connect(self._sync_float_tooltip)
-    self.float_button.clicked.connect(self._toggle_floating)
-    tmp_layout.addWidget(self.float_button)
 
     self.close_button = QtWidgets.QToolButton(self)
     """Header tool button closing the Scenes dock panel."""
@@ -2252,20 +2240,6 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     tmp_hint = super().minimumSizeHint()
     return QtCore.QSize(tmp_hint.width(), max(36, tmp_hint.height()))
 
-  def _sync_float_tooltip(self, floating: bool) -> None:
-    """Updates the float toggle tooltip to reflect current dock state.
-
-    Args:
-      floating: True when the Scenes dock is currently floating.
-    """
-    self.float_button.setToolTip(
-        "Dock Scenes panel" if floating else "Float Scenes panel"
-    )
-
-  def _toggle_floating(self) -> None:
-    """Toggles the owning dock widget between docked and floating states."""
-    self._dock_widget.setFloating(not self._dock_widget.isFloating())
-
   def set_count(self, count: int) -> None:
     """Updates the live count pill in the dock header.
 
@@ -2275,14 +2249,11 @@ class _ScenesDockTitleBar(QtWidgets.QWidget):
     self.count_label.setText(str(max(0, count)))
 
   def apply_palette(self, palette: _theme.ThemePalette) -> None:
-    """Updates header button icons for the active dark/light palette.
+    """Updates the header close icon for the active dark/light palette.
 
     Args:
       palette: Active semantic theme palette.
     """
-    self.float_button.setIcon(
-        _icons.make_icon(_icons.draw_float, 14, palette.text_secondary)
-    )
     self.close_button.setIcon(
         _icons.make_icon(_icons.draw_close, 14, palette.text_secondary)
     )
@@ -2604,7 +2575,6 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     for tmp_observed in (
         dock_widget,
         title_bar,
-        title_bar.float_button,
         title_bar.close_button,
     ):
       tmp_observed.installEventFilter(self._tooltip_filter)
@@ -3128,6 +3098,9 @@ def install(window: QtWidgets.QMainWindow) -> ScenesController:
       visible=False,
   )
   tmp_dock_widget = tmp_dock_panel.dock_widget
+  tmp_dock_widget.setFeatures(
+      QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable
+  )
   tmp_dock_widget.setMinimumWidth(tmp_widget.minimum_panel_width())
   tmp_title_bar = _ScenesDockTitleBar(scenes.PANEL_TITLE, tmp_dock_widget)
   tmp_dock_widget.setTitleBarWidget(tmp_title_bar)
