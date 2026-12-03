@@ -1000,17 +1000,32 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       tmp_hint_font = QtGui.QFont(base_font)
       tmp_hint_font.setPixelSize(10)
       tmp_hint_font.setWeight(QtGui.QFont.Weight.Normal)
-      tmp_hint_width = QtGui.QFontMetrics(tmp_hint_font).horizontalAdvance(
-          tmp_hint_text
+      tmp_hint_metrics = QtGui.QFontMetrics(tmp_hint_font)
+      tmp_hint_width = tmp_hint_metrics.horizontalAdvance(tmp_hint_text)
+      tmp_scene_width = tmp_meta_metrics.horizontalAdvance(
+          f"Scene #{row_index + 1}"
       )
       tmp_hint_right = tmp_card.right() - 10
-      tmp_hint_left = tmp_hint_right - tmp_hint_width + 1
-      if tmp_hint_left >= tmp_base_area.left() + 48:
+      tmp_min_hint_left = tmp_base_area.left() + tmp_scene_width + 6
+      tmp_hint_left = max(
+          tmp_min_hint_left, tmp_hint_right - tmp_hint_width + 1
+      )
+      tmp_available_width = tmp_hint_right - tmp_hint_left + 1
+      if tmp_available_width >= 48:
         tmp_meta_right = min(tmp_meta_right, tmp_hint_left - 8)
+        tmp_rendered_hint = (
+            tmp_hint_text
+            if tmp_hint_width <= tmp_available_width
+            else tmp_hint_metrics.elidedText(
+                tmp_hint_text,
+                QtCore.Qt.TextElideMode.ElideRight,
+                tmp_available_width,
+            )
+        )
         tmp_hint_rect = QtCore.QRect(
             tmp_hint_left,
             tmp_line2_top,
-            tmp_hint_width,
+            tmp_available_width,
             tmp_meta_height,
         )
         painter.setFont(tmp_hint_font)
@@ -1019,7 +1034,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
             tmp_hint_rect,
             QtCore.Qt.AlignmentFlag.AlignVCenter
             | QtCore.Qt.AlignmentFlag.AlignRight,
-            tmp_hint_text,
+            tmp_rendered_hint,
         )
 
     tmp_first_line = message.splitlines()[0].strip() if message.strip() else ""
@@ -2554,7 +2569,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     )
 
   def minimum_panel_width(self) -> int:
-    """Computes the minimum panel width fitting 16 uppercase W characters.
+    """Computes the minimum panel width fitting 16-char names and hints.
 
     Returns:
       Minimum dock width in logical pixels preventing title truncation.
@@ -2565,7 +2580,20 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     tmp_max_width = QtGui.QFontMetrics(tmp_title_font).horizontalAdvance(
         "W" * scenes.MAX_SCENE_NAME_LENGTH
     )
-    return max(344, tmp_max_width + 160)
+    tmp_meta_font = QtGui.QFont(self.font())
+    tmp_meta_font.setPixelSize(11)
+    tmp_meta_font.setWeight(QtGui.QFont.Weight.Normal)
+    tmp_hint_font = QtGui.QFont(self.font())
+    tmp_hint_font.setPixelSize(10)
+    tmp_hint_font.setWeight(QtGui.QFont.Weight.Normal)
+    tmp_hint_text = f"ASCII only · max {scenes.MAX_SCENE_NAME_LENGTH} chars"
+    tmp_line2_width = (
+        QtGui.QFontMetrics(tmp_meta_font).horizontalAdvance("Scene #99")
+        + 8
+        + QtGui.QFontMetrics(tmp_hint_font).horizontalAdvance(tmp_hint_text)
+    )
+    tmp_required_text = max(tmp_max_width, tmp_line2_width)
+    return max(344, tmp_required_text + 160)
 
   def sizeHint(self) -> QtCore.QSize:
     """Suggests a comfortable docked width fitting max-length scene names.

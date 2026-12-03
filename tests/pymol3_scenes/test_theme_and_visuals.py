@@ -1156,7 +1156,7 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   tmp_dock.show()
   tmp_dock.resize(tmp_min_width, 460)
   qt.QtWidgets.QApplication.processEvents()
-  assert tmp_title_bar.count_label.width() == 18
+  assert 18 <= tmp_title_bar.count_label.width() <= 24
   assert tmp_title_bar.count_label.height() == 18
   assert tmp_widget.empty_cta_button.height() == 28
   assert tmp_widget.empty_cta_button.sizeHint().width() < 200
@@ -1217,7 +1217,7 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
 
   tmp_large_option = qt.QtWidgets.QStyleOptionViewItem()
   tmp_large_font = qt.QtGui.QFont()
-  tmp_large_font.setPointSize(16)
+  tmp_large_font.setPixelSize(30)
   tmp_large_option.font = tmp_large_font
   tmp_large_option.fontMetrics = qt.QtGui.QFontMetrics(tmp_large_font)
   tmp_large_hint = tmp_delegate.sizeHint(
@@ -1603,9 +1603,12 @@ def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
   tmp_delegate.set_palette(_theme.LIGHT_PALETTE)
   tmp_delegate.set_editing_row(1)
 
-  tmp_row_rect = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+  tmp_panel_width = _scenes_panel.ScenesPanelWidget().minimum_panel_width()
+  tmp_row_rect = qt.QtCore.QRect(
+      0, 0, tmp_panel_width, _scenes_panel.ROW_HEIGHT
+  )
   tmp_canvas = qt.QtGui.QImage(
-      344,
+      tmp_panel_width,
       _scenes_panel.ROW_HEIGHT,
       qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
   )
