@@ -1308,6 +1308,7 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
+  from pymol3 import _scenes_panel
   from pymol3 import _theme
   from pymol3 import scenes
   from pymol3 import ui
@@ -1324,10 +1325,11 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
       tmp_dock.features()
       == qt.QtWidgets.QDockWidget.DockWidgetFeature.DockWidgetClosable
   )
+  tmp_shortcut = _scenes_panel._new_scene_shortcut_label()
   assert bool(tmp_title_bar.close_button.toolTip())
-  assert "Ctrl+Alt+S" in tmp_widget.add_button.toolTip()
-  assert "Ctrl+Alt+S" in tmp_widget.empty_cta_button.toolTip()
-  assert "Ctrl+Alt+S" in tmp_widget._empty_hint.text()
+  assert tmp_shortcut in tmp_widget.add_button.toolTip()
+  assert tmp_shortcut in tmp_widget.empty_cta_button.toolTip()
+  assert tmp_shortcut in tmp_widget._empty_hint.text()
   assert bool(tmp_widget.notice_dismiss_button.toolTip())
 
   tmp_dock.show()
@@ -1651,14 +1653,18 @@ def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
 
 def test_ctrl_alt_s_shortcut_creates_scene_and_keeps_ctrl_s_free(
     scene_window,
+    monkeypatch,
 ):
-  """Ctrl+Alt+S creates a new scene globally without disturbing Ctrl+S.
+  """New Scene shortcut saves a scene, opens the panel, and leaves Ctrl+S free.
 
   Args:
     scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Switches ``sys.platform`` to verify macOS shortcut labels.
   """
   import pymol.cmd
+  from pymol3 import _scenes_panel
   from pymol3 import scenes
+  from pymol3 import ui
 
   tmp_save_calls = []
   tmp_save_shortcut = qt.QtGui.QShortcut(
@@ -1669,10 +1675,34 @@ def test_ctrl_alt_s_shortcut_creates_scene_and_keeps_ctrl_s_free(
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_controller = scenes._controller(scene_window)
+  tmp_panel = ui.get_dock_panel(scenes.PANEL_ID)
+  tmp_view = tmp_panel.dock_widget.widget().list_view
+  tmp_model = tmp_view.model()
+  assert not tmp_panel.is_visible()
   assert (
       tmp_controller._create_shortcut.key()
       == qt.QtGui.QKeySequence("Ctrl+Alt+S")
   )
+
   tmp_controller._create_shortcut.activated.emit()
   assert pymol.cmd.get_scene_list() == ["001"]
+  assert tmp_panel.is_visible()
+  assert tmp_model.names() == ["001"]
+  assert tmp_view.currentIndex().row() == 0
+  assert tmp_model.index(0, 0).data(_scenes_panel.IS_CURRENT_ROLE) is True
+
+  tmp_panel.dock_widget.close()
+  assert not tmp_panel.is_visible()
+
+  tmp_controller._create_shortcut.activated.emit()
+  assert pymol.cmd.get_scene_list() == ["001", "002"]
+  assert tmp_panel.is_visible()
+  assert tmp_model.names() == ["001", "002"]
+  assert tmp_view.currentIndex().row() == 1
+  assert tmp_model.index(1, 0).data(_scenes_panel.IS_CURRENT_ROLE) is True
   assert tmp_save_calls == []
+
+  monkeypatch.setattr(sys, "platform", "darwin")
+  assert _scenes_panel._new_scene_shortcut_label() == "Cmd+Alt+S"
+  monkeypatch.setattr(sys, "platform", "linux")
+  assert _scenes_panel._new_scene_shortcut_label() == "Ctrl+Alt+S"

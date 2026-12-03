@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import dataclasses
 import importlib
+import sys
 import weakref
 from collections.abc import Callable
 
@@ -65,6 +66,15 @@ PIXMAP_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 1
 
 IS_CURRENT_ROLE = int(QtCore.Qt.ItemDataRole.UserRole) + 2
 """Model role returning True when the row represents the current scene."""
+
+
+def _new_scene_shortcut_label() -> str:
+  """Returns the human-readable New Scene shortcut for this platform.
+
+  Returns:
+    ``"Cmd+Alt+S"`` on macOS, or ``"Ctrl+Alt+S"`` on Linux and Windows.
+  """
+  return "Cmd+Alt+S" if sys.platform == "darwin" else "Ctrl+Alt+S"
 
 
 def _painter_device_scale(painter: QtGui.QPainter) -> float:
@@ -2403,8 +2413,11 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.add_button.setObjectName("scenes_add_button")
     self.add_button.setFixedHeight(28)
     self.add_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
+    tmp_shortcut = _new_scene_shortcut_label()
     self.add_button.setIconSize(QtCore.QSize(14, 14))
-    self.add_button.setToolTip("Save current view as a new scene (Ctrl+Alt+S)")
+    self.add_button.setToolTip(
+        f"Save current view as a new scene ({tmp_shortcut})"
+    )
     tmp_toolbar.addWidget(self.add_button)
     tmp_toolbar.addStretch(1)
     tmp_top_layout.addLayout(tmp_toolbar)
@@ -2491,7 +2504,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     self.empty_cta_button.setCursor(QtCore.Qt.CursorShape.PointingHandCursor)
     self.empty_cta_button.setIconSize(QtCore.QSize(14, 14))
     self.empty_cta_button.setToolTip(
-        "Save current view as your first scene (Ctrl+Alt+S)"
+        f"Save current view as your first scene ({tmp_shortcut})"
     )
     self.empty_cta_button.clicked.connect(self.add_button.click)
     tmp_empty_layout.addWidget(
@@ -2499,7 +2512,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     )
 
     self._empty_hint = QtWidgets.QLabel(
-        "or press Ctrl+Alt+S", self.empty_state
+        f"or press {tmp_shortcut}", self.empty_state
     )
     """Subtle keyboard shortcut hint below the empty-state CTA."""
     self._empty_hint.setObjectName("scenes_empty_hint")
@@ -2999,7 +3012,6 @@ class ScenesController:
     self._suppress_scene_buttons()
     if self._is_interacting():
       return
-    self._suppress_scene_buttons()
     tmp_names = list(self._cmd.get_scene_list() or ())
     tmp_current = str(self._cmd.get("scene_current_name") or "")
     tmp_needs_retry = any(
@@ -3021,12 +3033,17 @@ class ScenesController:
     self._dock_panel.show()
 
   def create_scene(self) -> None:
-    """Saves the current view as a new auto-numbered scene."""
+    """Saves the current view as a new scene and shows the Scenes panel."""
     self._widget.clear_notice()
     self._cmd.scene("new", "store")
-    self.sync(refresh_thumbnails=False, auto_open=True)
+    self._auto_opened = True
+    self.sync(refresh_thumbnails=False, auto_open=False)
+    self._dock_panel.show()
     if self._current_name:
       self._select_scene(self._current_name)
+      tmp_row = self._model.row_for_name(self._current_name)
+      if tmp_row >= 0:
+        self._widget.list_view.scrollTo(self._model.index(tmp_row, 0))
 
   def recall_scene(self, name: str) -> None:
     """Recalls the named scene with PyMOL's default animation.
