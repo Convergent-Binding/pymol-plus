@@ -375,7 +375,7 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   """
   assert scene_window is not None
   tmp_delegate = _scenes_panel._SceneItemDelegate()
-  tmp_row_rectangle = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+  tmp_row_rectangle = qt.QtCore.QRect(0, 0, 440, _scenes_panel.ROW_HEIGHT)
 
   tmp_card = tmp_delegate.card_rect(tmp_row_rectangle)
   tmp_thumbnail = tmp_delegate.thumbnail_rect(tmp_row_rectangle)
@@ -387,8 +387,9 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   tmp_drag = tmp_delegate.drag_handle_rect(tmp_row_rectangle)
 
   assert tmp_card.height() < tmp_row_rectangle.height()
-  assert tmp_thumbnail.size() == qt.QtCore.QSize(96, 54)
-  assert tmp_thumbnail.left() == tmp_card.left() + 10
+  assert tmp_thumbnail.size() == qt.QtCore.QSize(160, 90)
+  assert tmp_drag.left() == tmp_card.left() + 6
+  assert tmp_thumbnail.left() == tmp_drag.right() + 6
   assert tmp_card.contains(tmp_thumbnail)
   assert tmp_card.contains(tmp_text)
   assert tmp_card.contains(tmp_editor)
@@ -400,8 +401,8 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   assert not tmp_thumbnail.intersects(tmp_text)
   assert not tmp_thumbnail.intersects(tmp_drag)
   assert not tmp_text.intersects(tmp_drag)
-  assert tmp_drag.left() == tmp_delete.left()
-  assert tmp_drag.bottom() < tmp_delete.top()
+  assert tmp_drag.right() < tmp_thumbnail.left()
+  assert tmp_delete.left() - tmp_drag.right() > 200
   assert not tmp_drag.intersects(tmp_update)
   assert not tmp_drag.intersects(tmp_rename)
   assert not tmp_drag.intersects(tmp_delete)
@@ -524,7 +525,7 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
   )
   tmp_null_pixmap = qt.QtGui.QPixmap()
   assert tmp_delegate._scaled_thumbnail(
-      tmp_null_pixmap, qt.QtCore.QSize(96, 54), 1.0
+      tmp_null_pixmap, qt.QtCore.QSize(160, 90), 1.0
   ).isNull()
 
 
@@ -1089,7 +1090,7 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   assert not hasattr(tmp_widget, "update_button")
   assert scenes.MAX_SCENE_NAME_LENGTH == 16
   tmp_min_width = tmp_dock.minimumWidth()
-  assert tmp_min_width >= 344
+  assert tmp_min_width >= 424
   assert tmp_title_bar.sizeHint().height() == 36
   assert tmp_title_bar.height() == 36
 
@@ -1110,7 +1111,7 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   tmp_max_width = qt.QtGui.QFontMetrics(tmp_title_font).horizontalAdvance(
       "W" * scenes.MAX_SCENE_NAME_LENGTH
   )
-  for tmp_width in (tmp_min_width, tmp_min_width + 24, 440):
+  for tmp_width in (tmp_min_width, tmp_min_width + 24, tmp_min_width + 96):
     tmp_dock.resize(tmp_width, 460)
     qt.QtWidgets.QApplication.processEvents()
     tmp_title_bottom = tmp_title_bar.geometry().bottom() + 1
@@ -1159,7 +1160,7 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
 
   tmp_large_option = qt.QtWidgets.QStyleOptionViewItem()
   tmp_large_font = qt.QtGui.QFont()
-  tmp_large_font.setPixelSize(30)
+  tmp_large_font.setPixelSize(44)
   tmp_large_option.font = tmp_large_font
   tmp_large_option.fontMetrics = qt.QtGui.QFontMetrics(tmp_large_font)
   tmp_large_hint = tmp_delegate.sizeHint(
@@ -1168,7 +1169,7 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
   assert tmp_large_hint.height() > _scenes_panel.ROW_HEIGHT
 
   for tmp_scale in (1.0, 1.25, 1.5, 1.75, 2.0, 3.0):
-    for tmp_width in (220, 268, 360):
+    for tmp_width in (280, 360, 440):
       tmp_canvas = qt.QtGui.QImage(
           round(tmp_width * tmp_scale),
           round(_scenes_panel.ROW_HEIGHT * tmp_scale),
@@ -1190,13 +1191,13 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
 
   tmp_delegate.set_editing_row(0)
   tmp_edit_canvas = qt.QtGui.QImage(
-      268,
+      440,
       _scenes_panel.ROW_HEIGHT,
       qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
   )
   tmp_edit_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
   tmp_edit_option = qt.QtWidgets.QStyleOptionViewItem()
-  tmp_edit_option.rect = qt.QtCore.QRect(0, 0, 268, _scenes_panel.ROW_HEIGHT)
+  tmp_edit_option.rect = qt.QtCore.QRect(0, 0, 440, _scenes_panel.ROW_HEIGHT)
   tmp_edit_option.state = (
       qt.QtWidgets.QStyle.StateFlag.State_Enabled
       | qt.QtWidgets.QStyle.StateFlag.State_Selected
@@ -1232,7 +1233,7 @@ def test_change_event_clears_thumbnail_cache_on_font_or_dpr_change(
   tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
   tmp_delegate = tmp_widget.list_view.itemDelegate()
   tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#9B0034"))
-  tmp_delegate._scaled_thumbnail(tmp_pixmap, qt.QtCore.QSize(96, 54), 2.0)
+  tmp_delegate._scaled_thumbnail(tmp_pixmap, qt.QtCore.QSize(160, 90), 2.0)
   assert len(tmp_delegate._scaled_cache) == 1
 
   tmp_event = qt.QtCore.QEvent(qt.QtCore.QEvent.Type.FontChange)
@@ -1373,7 +1374,7 @@ def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
 def test_active_card_shows_scene_prefix_drag_grip_and_trash(
     scene_window, monkeypatch
 ):
-  """Cards render Scene #X, top-right drag grip, and rename/trash icons.
+  """Cards render Scene #X, outer-left drag grip, and rename/trash icons.
 
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
@@ -1451,8 +1452,9 @@ def test_active_card_shows_scene_prefix_drag_grip_and_trash(
   tmp_delegate = _scenes_panel._SceneItemDelegate()
   tmp_delegate.set_palette(_theme.LIGHT_PALETTE)
 
+  tmp_width = _scenes_panel.ScenesPanelWidget().minimum_panel_width()
   tmp_canvas = qt.QtGui.QImage(
-      344,
+      tmp_width,
       _scenes_panel.ROW_HEIGHT,
       qt.QtGui.QImage.Format.Format_ARGB32_Premultiplied,
   )
@@ -1467,7 +1469,9 @@ def test_active_card_shows_scene_prefix_drag_grip_and_trash(
     tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
     tmp_delegate.set_hover_state(tmp_row)
     tmp_option = qt.QtWidgets.QStyleOptionViewItem()
-    tmp_option.rect = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+    tmp_option.rect = qt.QtCore.QRect(
+        0, 0, tmp_width, _scenes_panel.ROW_HEIGHT
+    )
     tmp_option.state = tmp_flags
     tmp_painter = _SpyPainter(tmp_canvas)
     try:
@@ -1490,7 +1494,7 @@ def test_active_card_shows_scene_prefix_drag_grip_and_trash(
   tmp_delegate.set_editing_row(0)
   tmp_delegate.set_hover_state(0)
   tmp_option = qt.QtWidgets.QStyleOptionViewItem()
-  tmp_option.rect = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+  tmp_option.rect = qt.QtCore.QRect(0, 0, tmp_width, _scenes_panel.ROW_HEIGHT)
   tmp_option.state = qt.QtWidgets.QStyle.StateFlag.State_Enabled
   tmp_painter = _SpyPainter(tmp_canvas)
   try:
@@ -1657,7 +1661,7 @@ def test_drag_handle_cursors_tooltip_and_handle_only_drag(
   tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
   tmp_view = tmp_widget.list_view
   tmp_delegate = tmp_view.itemDelegate()
-  tmp_view.resize(380, 240)
+  tmp_view.resize(440, 260)
   qt.QtWidgets.QApplication.processEvents()
 
   tmp_index = tmp_view.model().index(0, 0)

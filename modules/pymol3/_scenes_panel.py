@@ -34,10 +34,10 @@ SETTING_SCENE_CURRENT_NAME = 396
 SETTING_SCENE_BUTTONS = 599
 """PyMOL setting index controlling the OpenGL scene buttons overlay."""
 
-THUMBNAIL_WIDTH = 96
+THUMBNAIL_WIDTH = 160
 """Width in pixels of rendered scene thumbnails (16:9 ratio)."""
 
-THUMBNAIL_HEIGHT = 54
+THUMBNAIL_HEIGHT = 90
 """Height in pixels of rendered scene thumbnails (16:9 ratio)."""
 
 THUMBNAIL_RADIUS = 6
@@ -46,7 +46,7 @@ THUMBNAIL_RADIUS = 6
 CARD_RADIUS = 10
 """Corner radius in pixels of each scene card."""
 
-ROW_HEIGHT = 76
+ROW_HEIGHT = 110
 """Outer height in pixels allocated to each scene card slot."""
 
 DELETE_BUTTON_SIZE = 22
@@ -654,12 +654,13 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      ``THUMBNAIL_WIDTH`` by ``THUMBNAIL_HEIGHT`` rectangle inside the card.
+      ``THUMBNAIL_WIDTH`` by ``THUMBNAIL_HEIGHT`` rectangle right of the grip.
     """
     tmp_card = self.card_rect(row_rect)
+    tmp_drag = self.drag_handle_rect(row_rect)
     tmp_top = tmp_card.top() + (tmp_card.height() - THUMBNAIL_HEIGHT) // 2
     return QtCore.QRect(
-        tmp_card.left() + 10,
+        tmp_drag.right() + 6,
         tmp_top,
         THUMBNAIL_WIDTH,
         THUMBNAIL_HEIGHT,
@@ -718,34 +719,34 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
     )
 
   def drag_handle_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the hit target rectangle for the row's top-right drag grip.
+    """Computes the hit target rectangle for the row's outer-left drag grip.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Square drag-handle rectangle near the card's top-right corner.
+      Square drag-handle rectangle centered vertically on the card's left rail.
     """
     tmp_card = self.card_rect(row_rect)
-    tmp_top = tmp_card.top() + 8
-    tmp_left = tmp_card.right() - ACTION_BUTTON_SIZE - 8
+    tmp_top = tmp_card.top() + (tmp_card.height() - ACTION_BUTTON_SIZE) // 2
+    tmp_left = tmp_card.left() + 6
     return QtCore.QRect(
         tmp_left, tmp_top, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE
     )
 
   def text_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the Line 1 content area inside a scene card.
+    """Computes the full-width Line 1 content area inside a scene card.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Content rectangle for scene title clear of the top-right drag grip.
+      Content rectangle for scene title and metadata lines.
     """
     tmp_card = self.card_rect(row_rect)
     tmp_thumb = self.thumbnail_rect(row_rect)
     tmp_left = tmp_thumb.right() + 12
-    tmp_right = self.drag_handle_rect(row_rect).left() - 6
+    tmp_right = tmp_card.right() - 10
     return QtCore.QRect(
         tmp_left,
         tmp_card.top() + 8,
@@ -923,7 +924,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       )
     else:
       painter.fillRect(thumb_rect, self._color("surface_placeholder"))
-      tmp_icon_side = 22.0
+      tmp_icon_side = 28.0
       tmp_icon_rect = QtCore.QRectF(
           _snap_to_device(
               thumb_rect.center().x() - tmp_icon_side / 2.0, device_scale
@@ -1006,9 +1007,14 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         self.editor_rect(row_rect).bottom() + 1 + 6,
     )
 
+    tmp_actions_overlap_line2 = (
+        show_actions
+        and tmp_line2_top + tmp_meta_height
+        > self.update_button_rect(row_rect).top() - 2
+    )
     tmp_meta_right = (
         self.update_button_rect(row_rect).left() - 6
-        if show_actions
+        if tmp_actions_overlap_line2
         else tmp_card.right() - 10
     )
     if editing:
@@ -1152,7 +1158,7 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
       row_index: int,
       device_scale: float,
   ) -> None:
-    """Paints the top-right six-dot drag-reorder grip icon on a scene card.
+    """Paints the outer-left six-dot drag-reorder grip icon on a scene card.
 
     Args:
       painter: Active Qt painter.
@@ -2687,7 +2693,8 @@ class ScenesPanelWidget(QtWidgets.QWidget):
         + 8
         + QtGui.QFontMetrics(tmp_hint_font).horizontalAdvance(tmp_hint_text)
     )
-    return max(360, tmp_max_width + 188, tmp_line2_width + 160)
+    tmp_required_text = max(tmp_max_width, tmp_line2_width)
+    return max(424, tmp_required_text + 248)
 
   def sizeHint(self) -> QtCore.QSize:
     """Suggests a comfortable docked width fitting max-length scene names.
@@ -2695,7 +2702,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     Returns:
       Preferred widget size based on ``minimum_panel_width``.
     """
-    return QtCore.QSize(max(372, self.minimum_panel_width() + 12), 480)
+    return QtCore.QSize(max(436, self.minimum_panel_width() + 12), 480)
 
   def attach_dock_widget(
       self,
