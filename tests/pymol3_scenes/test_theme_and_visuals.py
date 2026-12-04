@@ -9,6 +9,12 @@ import re
 import subprocess
 import sys
 
+import pymol.cmd
+from pymol3 import _icons
+from pymol3 import _scenes_panel
+from pymol3 import _theme
+from pymol3 import scenes
+from pymol3 import ui
 from tests.pymol3_ui import qt_binding
 
 qt = qt_binding.import_qt()
@@ -77,8 +83,6 @@ def test_theme_import_needs_no_qt_binding():
 
 def test_palette_tokens_are_valid_colors_for_dark_and_light():
   """Dark and Light palettes define valid colors with accessible contrast."""
-  from pymol3 import _theme
-
   for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
     for tmp_field in dataclasses.fields(tmp_palette):
       tmp_value = getattr(tmp_palette, tmp_field.name)
@@ -92,8 +96,6 @@ def test_palette_tokens_are_valid_colors_for_dark_and_light():
 
 def test_detect_color_scheme_maps_qt_scheme_and_falls_back_to_light():
   """OS color scheme mapping handles Dark, Light, Unknown, and legacy Qt."""
-  from pymol3 import _theme
-
   class _FakeSignal:
     """Minimal Qt-like signal stub for connection tests."""
 
@@ -189,8 +191,6 @@ def test_detect_color_scheme_maps_qt_scheme_and_falls_back_to_light():
 
 def test_scoped_stylesheets_never_use_unscoped_global_selectors():
   """Generated QSS strictly scopes every rule to Scenes panel ids."""
-  from pymol3 import _theme
-
   for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
     tmp_panel_css = _theme.build_scenes_panel_stylesheet(tmp_palette)
     tmp_menu_css = _theme.build_context_menu_stylesheet(tmp_palette)
@@ -209,8 +209,6 @@ def test_scoped_stylesheets_never_use_unscoped_global_selectors():
 
 def test_brand_accent_is_crimson_with_accessible_contrast():
   """Primary brand accent is #9B0034 with accessible card/header contrast."""
-  from pymol3 import _theme
-
   for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
     assert tmp_palette.accent == "#9B0034"
     tmp_on_accent = qt.QtGui.QColor(tmp_palette.text_on_accent)
@@ -225,8 +223,6 @@ def test_brand_accent_is_crimson_with_accessible_contrast():
 
 def test_stylesheets_use_integer_pixel_metrics_and_matched_button_heights():
   """Scoped stylesheets blend the header seamlessly and align button sizes."""
-  from pymol3 import _theme
-
   for tmp_palette in (_theme.DARK_PALETTE, _theme.LIGHT_PALETTE):
     assert tmp_palette.surface_header == tmp_palette.surface_panel
     tmp_panel_css = _theme.build_scenes_panel_stylesheet(tmp_palette)
@@ -270,8 +266,6 @@ def _count_opaque_pixels(image: qt.QtGui.QImage) -> int:
 
 def test_vector_icon_drawers_render_non_empty_antialiased_pixmaps():
   """Every QPainter vector drawer renders crisp strokes in both DPR scales."""
-  from pymol3 import _icons
-
   tmp_drawers = (
       _icons.draw_plus,
       _icons.draw_refresh,
@@ -312,8 +306,6 @@ def test_make_icon_produces_valid_qicon_at_requested_size(scene_window):
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
   """
-  from pymol3 import _icons
-
   assert scene_window is not None
   tmp_icon = _icons.make_icon(_icons.draw_plus, 16, "#FFFFFF")
   assert not tmp_icon.isNull()
@@ -328,8 +320,6 @@ def test_make_icon_scales_crisply_across_all_device_pixel_ratios(scene_window):
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
   """
-  from pymol3 import _icons
-
   assert scene_window is not None
   tmp_icon = _icons.make_icon(_icons.draw_refresh, 16, "#9B0034")
   for tmp_scale in (1.0, 1.25, 1.5, 1.75, 2.0, 3.0):
@@ -383,8 +373,6 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
   """
-  from pymol3 import _scenes_panel
-
   assert scene_window is not None
   tmp_delegate = _scenes_panel._SceneItemDelegate()
   tmp_row_rectangle = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
@@ -431,9 +419,6 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
   """
-  from pymol3 import _scenes_panel
-  from pymol3 import _theme
-
   assert scene_window is not None
   tmp_model = _scenes_panel._ScenesListModel()
   tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#4477AA"))
@@ -549,11 +534,6 @@ def test_inline_editor_geometry_is_compact_and_styled(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import _scenes_panel
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   scenes.start(scene_window)
   scenes.ready(scene_window)
@@ -585,10 +565,6 @@ def test_row_inline_update_button_updates_without_recalling(
     scene_window: Main window fixture wired to PyMOL.
     monkeypatch: Spies on ``cmd.scene`` calls.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.pseudoatom("mol", pos=[0.0, 0.0, 0.0])
   pymol.cmd.scene("001", "store", message="Keep alpha")
   pymol.cmd.turn("y", 45)
@@ -662,10 +638,6 @@ def test_hover_tracking_updates_delegate_state_and_clears_on_leave(
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   scenes.start(scene_window)
   scenes.ready(scene_window)
@@ -708,10 +680,6 @@ def test_custom_drop_indicator_tracks_slot_and_clears_after_drop(
     scene_window: Main window fixture wired to PyMOL.
     monkeypatch: Ties drop event source to the scenes list view.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   pymol.cmd.scene("002", "store")
   scenes.start(scene_window)
@@ -758,10 +726,6 @@ def test_context_menu_uses_scoped_theme_and_icons(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   scenes.start(scene_window)
   scenes.ready(scene_window)
@@ -802,10 +766,6 @@ def test_dock_title_bar_shows_live_scene_count_and_closes_panel(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_panel = ui.get_dock_panel(scenes.PANEL_ID)
@@ -838,10 +798,6 @@ def test_empty_state_cta_creates_scene_and_toggles_visibility(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
@@ -862,10 +818,6 @@ def test_notice_banner_displays_and_dismisses_inline_error(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   pymol.cmd.scene("002", "store")
   scenes.start(scene_window)
@@ -897,10 +849,6 @@ def test_panel_applies_dark_and_light_themes_live(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  from pymol3 import _theme
-  from pymol3 import scenes
-  from pymol3 import ui
-
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
@@ -936,11 +884,6 @@ def test_context_menu_overrides_base_css_and_preserves_window_menus(
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import _theme
-  from pymol3 import scenes
-  from pymol3 import ui
-
   tmp_css_path = pymol.cmd.exp_path("$PYMOL_DATA/pymol/base.css")
   with open(tmp_css_path, "r", encoding="utf-8") as tmp_file:
     tmp_base_css = tmp_file.read()
@@ -981,10 +924,6 @@ def test_editing_hides_row_action_buttons_and_blocks_hover_disruption(
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   scenes.start(scene_window)
   scenes.ready(scene_window)
@@ -1058,10 +997,6 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
     scene_window: Main window fixture wired to PyMOL.
     monkeypatch: Guards and spies on PyMOL commands.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   pymol.cmd.scene("002", "store")
   scenes.start(scene_window)
@@ -1144,10 +1079,6 @@ def test_panel_layout_grid_and_button_heights_are_pixel_aligned(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  from pymol3 import _scenes_panel
-  from pymol3 import scenes
-  from pymol3 import ui
-
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
@@ -1210,9 +1141,6 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
   """
-  from pymol3 import _scenes_panel
-  from pymol3 import _theme
-
   assert scene_window is not None
   tmp_model = _scenes_panel._ScenesListModel()
   tmp_pixmap = _scenes_panel.pixmap_from_png(_sample_png_bytes("#9B0034"))
@@ -1299,10 +1227,6 @@ def test_change_event_clears_thumbnail_cache_on_font_or_dpr_change(
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  from pymol3 import _scenes_panel
-  from pymol3 import scenes
-  from pymol3 import ui
-
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
@@ -1322,11 +1246,6 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  from pymol3 import _scenes_panel
-  from pymol3 import _theme
-  from pymol3 import scenes
-  from pymol3 import ui
-
   scenes.start(scene_window)
   scenes.ready(scene_window)
   tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
@@ -1392,10 +1311,6 @@ def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
   Args:
     scene_window: Main window fixture wired to PyMOL.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   pymol.cmd.scene("002", "store")
   scenes.start(scene_window)
@@ -1464,10 +1379,6 @@ def test_active_card_shows_scene_prefix_drag_grip_and_trash(
     scene_window: Main window fixture ensuring an active ``QApplication``.
     monkeypatch: Observes icon drawers while forwarding rendering.
   """
-  from pymol3 import _icons
-  from pymol3 import _scenes_panel
-  from pymol3 import _theme
-
   assert scene_window is not None
   tmp_calls = []
   for tmp_name in ("draw_drag_grip", "draw_trash", "draw_rename", "draw_close"):
@@ -1595,10 +1506,6 @@ def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
   """
-  from pymol3 import _scenes_panel
-  from pymol3 import _theme
-  from pymol3 import scenes
-
   assert scene_window is not None
   tmp_recorded: list[tuple[qt.QtCore.QRectF, str]] = []
 
@@ -1692,11 +1599,6 @@ def test_ctrl_alt_s_shortcut_creates_scene_and_keeps_ctrl_s_free(
     scene_window: Main window fixture wired to PyMOL.
     monkeypatch: Switches ``sys.platform`` to verify macOS shortcut labels.
   """
-  import pymol.cmd
-  from pymol3 import _scenes_panel
-  from pymol3 import scenes
-  from pymol3 import ui
-
   tmp_save_calls = []
   tmp_save_shortcut = qt.QtGui.QShortcut(
       qt.QtGui.QKeySequence("Ctrl+S"), scene_window
@@ -1748,10 +1650,6 @@ def test_drag_handle_cursors_tooltip_and_handle_only_drag(
     scene_window: Main window fixture wired to PyMOL.
     monkeypatch: Observes scene commands and ``QDrag.exec``.
   """
-  import pymol.cmd
-  from pymol3 import scenes
-  from pymol3 import ui
-
   pymol.cmd.scene("001", "store")
   pymol.cmd.scene("002", "store")
   scenes.start(scene_window)
