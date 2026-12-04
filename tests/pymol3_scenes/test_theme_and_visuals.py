@@ -1167,7 +1167,7 @@ def test_delegate_scales_cleanly_across_resolutions_dprs_and_large_fonts(
 
   tmp_large_option = qt.QtWidgets.QStyleOptionViewItem()
   tmp_large_font = qt.QtGui.QFont()
-  tmp_large_font.setPixelSize(44)
+  tmp_large_font.setPixelSize(56)
   tmp_large_option.font = tmp_large_font
   tmp_large_option.fontMetrics = qt.QtGui.QFontMetrics(tmp_large_font)
   tmp_large_hint = tmp_delegate.sizeHint(
