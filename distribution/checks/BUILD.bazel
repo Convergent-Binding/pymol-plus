@@ -42,3 +42,50 @@ py_test(
     python_version = "3.13",
     deps = ["@rules_python//python/runfiles"],
 )
+
+_PYMOL3_PYTHON_GROUPS = [
+    "//modules/pymol3:python_srcs",
+    "//tests:pymol3_test_srcs",
+]
+
+_DIST_PYTHON_GROUPS = [
+    ":python_srcs",
+    "//distribution:python_srcs",
+    "//distribution/bundle:python_srcs",
+    "//distribution/launcher:python_srcs",
+    "//distribution/linux:python_srcs",
+    "//distribution/macos:python_srcs",
+    "//distribution/tests:python_srcs",
+    "//distribution/windows:python_srcs",
+]
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)
+
+py_test(
+    name = "single_line_imports_test",
+    size = "small",
+    srcs = [
+        "checks.py",
+        "tests/single_line_imports_test.py",
+    ],
+    data = _TOOLS + [
+        "//:pyproject.toml",
+        "//distribution:pyproject.toml",
+    ] + _PYMOL3_PYTHON_GROUPS + _DIST_PYTHON_GROUPS,
+    env = {
+        "CHECKS_TOOLS": " ".join(["$(rlocationpaths {})".format(tool) for tool in _TOOLS]),
+        "ROOT_PYPROJECT": "$(rlocationpath //:pyproject.toml)",
+        "DIST_PYPROJECT": "$(rlocationpath //distribution:pyproject.toml)",
+        "PYMOL3_PYTHON_FILES": " ".join(["$(rlocationpaths {})".format(group) for group in _PYMOL3_PYTHON_GROUPS]),
+        "DIST_PYTHON_FILES": " ".join(["$(rlocationpaths {})".format(group) for group in _DIST_PYTHON_GROUPS]),
+    },
+    imports = ["."],
+    legacy_create_init = False,
+    main = "tests/single_line_imports_test.py",
+    python_version = "3.13",
+    deps = ["@rules_python//python/runfiles"],
+)

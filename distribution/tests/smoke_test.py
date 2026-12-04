@@ -205,11 +205,19 @@ def check_commands(a_tmp_dir: str) -> None:
 
 
 def check_gui(a_tmp_dir: str) -> str:
-  """Checks the Qt GUI and OpenGL rendering. Returns a description of the mode."""
+  """Checks the Qt GUI and OpenGL rendering.
+
+  Args:
+    a_tmp_dir: Temporary directory for test output artifacts.
+
+  Returns:
+    A description of the active GUI or headless mode.
+  """
   if pymol.invocation.options.no_gui:
     return "headless"
-  from pymol.Qt import PYQT_NAME, QtWidgets, utils
-  tmp_app = QtWidgets.QApplication.instance()
+  from pymol import Qt
+  from pymol.Qt import utils
+  tmp_app = Qt.QtWidgets.QApplication.instance()
   assert tmp_app is not None, "Qt GUI is not running"
   assert not tmp_app.windowIcon().isNull(), "window icon is missing"
   tmp_png = os.path.join(a_tmp_dir, "opengl.png")
@@ -218,9 +226,9 @@ def check_gui(a_tmp_dir: str) -> str:
   # PyMOL's dialogs are .ui forms, loaded like in pmg_qt/pymol_qt_gui.py
   import pmg_qt.pymol_qt_gui
   tmp_form = os.path.join(os.path.dirname(pmg_qt.pymol_qt_gui.__file__), "forms", "fetch.ui")
-  tmp_widget = QtWidgets.QWidget()
+  tmp_widget = Qt.QtWidgets.QWidget()
   assert utils.loadUi(tmp_form, tmp_widget) is not None, "loading a .ui form failed"
-  return f"GUI, {PYQT_NAME}, Qt platform {tmp_app.platformName()}"
+  return f"GUI, {Qt.PYQT_NAME}, Qt platform {tmp_app.platformName()}"
 
 
 try:

@@ -1,0 +1,493 @@
+# SPDX-License-Identifier: BSD-3-Clause
+"""Shared semantic Dark/Light theme tokens and scoped stylesheets for PyMOL+."""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+from collections.abc import Callable
+
+DARK = "dark"
+"""Identifier for the dark color scheme."""
+
+LIGHT = "light"
+"""Identifier for the light color scheme."""
+
+
+@dataclasses.dataclass(frozen=True)
+class ThemePalette:
+  """Semantic color tokens for PyMOL+ Qt panels and menus.
+
+  Attributes:
+    surface_panel: Root panel and viewport background.
+    surface_header: Custom dock header surface.
+    surface_card: Resting item card fill.
+    surface_card_hover: Hovered item card fill.
+    surface_well: Matte dark well framing 16:9 OpenGL thumbnails.
+    surface_placeholder: Background for scenes with missing thumbnails.
+    surface_input: Inline text editor background.
+    surface_menu: Floating context menu background.
+    border_subtle: Hairline card and divider border.
+    border_strong: Hovered card and secondary button border.
+    border_thumbnail: Subtle 1 px frame around scene thumbnails.
+    accent: Primary PyMOL+ brand accent (#9B0034).
+    accent_hover: Hovered primary accent.
+    accent_pressed: Pressed primary accent.
+    accent_text: High-contrast accent text and icon color on card/header.
+    accent_subtle: Soft translucent accent tint for active cards and pills.
+    accent_border: Accent border on active cards.
+    focus_ring: Keyboard selection outline distinct from active scene tint.
+    text_primary: Primary titles and scene names.
+    text_secondary: Secondary metadata, subtitles, and index captions.
+    text_muted: Disabled labels, drag grip, and keyboard hints.
+    text_on_accent: Foreground text and icon color on solid accent controls.
+    danger: Destructive hover and error notice foreground.
+    danger_subtle: Destructive pill hover and notice banner fill.
+    danger_border: Error banner border.
+    scrollbar_thumb: Resting scrollbar handle fill.
+    scrollbar_hover: Hovered scrollbar handle fill.
+  """
+
+  surface_panel: str
+  surface_header: str
+  surface_card: str
+  surface_card_hover: str
+  surface_well: str
+  surface_placeholder: str
+  surface_input: str
+  surface_menu: str
+  border_subtle: str
+  border_strong: str
+  border_thumbnail: str
+  accent: str
+  accent_hover: str
+  accent_pressed: str
+  accent_text: str
+  accent_subtle: str
+  accent_border: str
+  focus_ring: str
+  text_primary: str
+  text_secondary: str
+  text_muted: str
+  text_on_accent: str
+  danger: str
+  danger_subtle: str
+  danger_border: str
+  scrollbar_thumb: str
+  scrollbar_hover: str
+
+
+DARK_PALETTE = ThemePalette(
+    surface_panel="#181A20",
+    surface_header="#181A20",
+    surface_card="#22252F",
+    surface_card_hover="#292D3A",
+    surface_well="#121419",
+    surface_placeholder="#282C38",
+    surface_input="#16181F",
+    surface_menu="#222630",
+    border_subtle="#2E3342",
+    border_strong="#40475C",
+    border_thumbnail="rgba(255, 255, 255, 0.12)",
+    accent="#9B0034",
+    accent_hover="#B8003E",
+    accent_pressed="#7D002A",
+    accent_text="#FF6B93",
+    accent_subtle="rgba(155, 0, 52, 0.22)",
+    accent_border="rgba(214, 40, 96, 0.68)",
+    focus_ring="#7A7F8E",
+    text_primary="#ECEFF6",
+    text_secondary="#969FB4",
+    text_muted="#666F85",
+    text_on_accent="#FFFFFF",
+    danger="#F87171",
+    danger_subtle="rgba(248, 113, 113, 0.16)",
+    danger_border="rgba(248, 113, 113, 0.40)",
+    scrollbar_thumb="rgba(255, 255, 255, 0.18)",
+    scrollbar_hover="rgba(255, 255, 255, 0.34)",
+)
+"""Dark theme token palette matching PyMOL's OpenGL viewport."""
+
+LIGHT_PALETTE = ThemePalette(
+    surface_panel="#F5F6F9",
+    surface_header="#F5F6F9",
+    surface_card="#FFFFFF",
+    surface_card_hover="#F8F9FC",
+    surface_well="#161922",
+    surface_placeholder="#E9ECF3",
+    surface_input="#FFFFFF",
+    surface_menu="#FFFFFF",
+    border_subtle="#E2E5EE",
+    border_strong="#C7CDDC",
+    border_thumbnail="rgba(15, 23, 42, 0.14)",
+    accent="#9B0034",
+    accent_hover="#B5003D",
+    accent_pressed="#7D002A",
+    accent_text="#9B0034",
+    accent_subtle="rgba(155, 0, 52, 0.10)",
+    accent_border="rgba(155, 0, 52, 0.48)",
+    focus_ring="#848A99",
+    text_primary="#171A23",
+    text_secondary="#5D657A",
+    text_muted="#8B93A7",
+    text_on_accent="#FFFFFF",
+    danger="#DC2626",
+    danger_subtle="rgba(220, 38, 38, 0.10)",
+    danger_border="rgba(220, 38, 38, 0.28)",
+    scrollbar_thumb="rgba(15, 23, 42, 0.18)",
+    scrollbar_hover="rgba(15, 23, 42, 0.34)",
+)
+"""Light theme token palette with crisp neutral surfaces."""
+
+
+def palette_for(scheme: str | None) -> ThemePalette:
+  """Returns the ``ThemePalette`` matching ``scheme``.
+
+  Args:
+    scheme: ``DARK``, ``LIGHT``, or None.
+
+  Returns:
+    ``DARK_PALETTE`` when ``scheme`` is ``DARK``, else ``LIGHT_PALETTE``.
+  """
+  if scheme == DARK:
+    return DARK_PALETTE
+  return LIGHT_PALETTE
+
+
+def parse_color(color_value: str):
+  """Parses a hex or ``rgba(...)`` token string into a ``QColor``.
+
+  Args:
+    color_value: Color token value from ``ThemePalette``.
+
+  Returns:
+    Constructed ``QtGui.QColor``.
+  """
+  tmp_qt = importlib.import_module("pymol.Qt")
+  tmp_trimmed = color_value.strip()
+  if tmp_trimmed.startswith("rgba(") and tmp_trimmed.endswith(")"):
+    tmp_parts = [
+        tmp_piece.strip() for tmp_piece in tmp_trimmed[5:-1].split(",")
+    ]
+    if len(tmp_parts) == 4:
+      tmp_red = int(tmp_parts[0])
+      tmp_green = int(tmp_parts[1])
+      tmp_blue = int(tmp_parts[2])
+      tmp_alpha_raw = float(tmp_parts[3])
+      tmp_alpha = (
+          round(tmp_alpha_raw * 255)
+          if tmp_alpha_raw <= 1.0
+          else round(tmp_alpha_raw)
+      )
+      return tmp_qt.QtGui.QColor(tmp_red, tmp_green, tmp_blue, tmp_alpha)
+  return tmp_qt.QtGui.QColor(tmp_trimmed)
+
+
+def _resolve_application_and_hints(
+    qt_module: object,
+    application: object | None,
+) -> tuple[object | None, object | None]:
+  """Resolves the active Qt application object and its ``styleHints()``.
+
+  Args:
+    qt_module: Imported ``pymol.Qt`` binding module.
+    application: Explicit Qt application object, or None for active instance.
+
+  Returns:
+    ``(application, style_hints)`` where either entry may be None.
+  """
+  tmp_application = application
+  if tmp_application is None:
+    tmp_application = qt_module.QtWidgets.QApplication.instance()
+  if tmp_application is None:
+    tmp_application = qt_module.QtGui.QGuiApplication.instance()
+  if tmp_application is None:
+    return None, None
+  tmp_hints_getter = getattr(tmp_application, "styleHints", None)
+  if tmp_hints_getter is None:
+    return tmp_application, None
+  return tmp_application, tmp_hints_getter()
+
+
+def detect_color_scheme(application: object | None = None) -> str:
+  """Detects the operating system color scheme via ``QStyleHints``.
+
+  Falls back to ``LIGHT`` when Qt exposes no ``ColorScheme`` enum or reports
+  ``Unknown``, matching the Objects panel behavior.
+
+  Args:
+    application: Optional Qt application object; defaults to active instance.
+
+  Returns:
+    ``DARK`` or ``LIGHT``.
+  """
+  tmp_qt = importlib.import_module("pymol.Qt")
+  _tmp_application, tmp_hints = _resolve_application_and_hints(
+      tmp_qt, application
+  )
+  if tmp_hints is None:
+    return LIGHT
+  tmp_scheme_getter = getattr(tmp_hints, "colorScheme", None)
+  if tmp_scheme_getter is None:
+    return LIGHT
+  tmp_scheme = tmp_scheme_getter()
+  tmp_enum = getattr(tmp_qt.QtCore.Qt, "ColorScheme", None)
+  tmp_dark_member = getattr(tmp_enum, "Dark", 2)
+  if tmp_scheme == tmp_dark_member:
+    return DARK
+  return LIGHT
+
+
+def connect_scheme_changed(
+    callback: Callable[[str], None],
+    application: object | None = None,
+    owner: object | None = None,
+) -> bool:
+  """Subscribes ``callback`` to live OS color scheme changes when supported.
+
+  Args:
+    callback: Callable receiving the new ``DARK`` or ``LIGHT`` scheme string.
+    application: Optional Qt application object; defaults to active instance.
+    owner: Optional QObject whose ``destroyed`` signal disconnects the hook.
+
+  Returns:
+    True when connected to ``styleHints().colorSchemeChanged``, else False.
+  """
+  tmp_qt = importlib.import_module("pymol.Qt")
+  tmp_application, tmp_hints = _resolve_application_and_hints(
+      tmp_qt, application
+  )
+  if tmp_application is None or tmp_hints is None:
+    return False
+  tmp_signal = getattr(tmp_hints, "colorSchemeChanged", None)
+  if tmp_signal is None:
+    return False
+
+  def _on_scheme_changed(_qt_scheme=None) -> None:
+    """Forwards OS scheme updates as ``DARK`` or ``LIGHT`` strings.
+
+    Args:
+      _qt_scheme: Unused Qt enum payload passed by the signal.
+    """
+    callback(detect_color_scheme(tmp_application))
+
+  tmp_signal.connect(_on_scheme_changed)
+  tmp_destroyed = getattr(owner, "destroyed", None)
+  if tmp_destroyed is not None and hasattr(tmp_signal, "disconnect"):
+    def _disconnect(_deleted=None) -> None:
+      """Disconnects the scheme listener when ``owner`` is destroyed.
+
+      Args:
+        _deleted: Destroyed QObject reference (unused).
+      """
+      try:
+        tmp_signal.disconnect(_on_scheme_changed)
+      except (RuntimeError, TypeError):
+        pass
+
+    tmp_destroyed.connect(_disconnect)
+  return True
+
+
+def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
+  """Builds a strictly scoped QSS stylesheet for ``#pymol3_panel_scenes``.
+
+  Args:
+    palette: Active dark or light ``ThemePalette``.
+
+  Returns:
+    Qt stylesheet string affecting only ``#pymol3_panel_scenes`` descendants.
+  """
+  return (
+      f"#pymol3_panel_scenes {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border-left: 1px solid {palette.border_subtle};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QWidget#scenes_panel_body {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QWidget#scenes_title_bar {{\n"
+      f"  background-color: {palette.surface_header};\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLabel#scenes_title_label {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  font-size: 13px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLabel#scenes_count_pill {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.accent_text};\n"
+      f"  border-radius: 9px;\n"
+      f"  min-width: 10px;\n"
+      f"  min-height: 18px;\n"
+      f"  max-height: 18px;\n"
+      f"  padding: 0px 4px;\n"
+      f"  font-size: 11px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QWidget#scenes_title_bar QToolButton {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 4px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QWidget#scenes_title_bar QToolButton:hover {{\n"
+      f"  background-color: {palette.surface_card_hover};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button,\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_empty_cta {{\n"
+      f"  background-color: {palette.accent};\n"
+      f"  color: {palette.text_on_accent};\n"
+      f"  border: 1px solid {palette.accent};\n"
+      f"  border-radius: 6px;\n"
+      f"  height: 26px;\n"
+      f"  min-height: 26px;\n"
+      f"  max-height: 26px;\n"
+      f"  font-size: 12px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button {{\n"
+      f"  padding: 0px 10px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_empty_cta {{\n"
+      f"  padding: 0px 12px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button:hover,\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_empty_cta:hover {{\n"
+      f"  background-color: {palette.accent_hover};\n"
+      f"  border-color: {palette.accent_hover};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button:pressed,\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_empty_cta:pressed {{\n"
+      f"  background-color: {palette.accent_pressed};\n"
+      f"  border-color: {palette.accent_pressed};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QFrame#scenes_notice_banner {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"  border: 1px solid {palette.danger_border};\n"
+      f"  border-radius: 8px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLabel#scenes_notice_label {{\n"
+      f"  background-color: transparent;\n"
+      f"  color: {palette.danger};\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QToolButton#scenes_notice_dismiss {{\n"
+      f"  background-color: transparent;\n"
+      f"  border: none;\n"
+      f"  border-radius: 4px;\n"
+      f"  padding: 2px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QToolButton#scenes_notice_dismiss:hover {{\n"
+      f"  background-color: {palette.danger_subtle};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QWidget#scenes_empty_state {{\n"
+      f"  background-color: transparent;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLabel#scenes_empty_label {{\n"
+      f"  color: {palette.text_primary};\n"
+      f"  font-size: 13px;\n"
+      f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLabel#scenes_empty_subtitle {{\n"
+      f"  color: {palette.text_secondary};\n"
+      f"  font-size: 12px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLabel#scenes_empty_hint {{\n"
+      f"  color: {palette.text_muted};\n"
+      f"  font-size: 11px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view {{\n"
+      f"  background-color: {palette.surface_panel};\n"
+      f"  border: none;\n"
+      f"  outline: none;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar:vertical {{\n"
+      f"  background-color: transparent;\n"
+      f"  width: 8px;\n"
+      f"  margin: 4px 1px 4px 1px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar::handle:vertical {{\n"
+      f"  background-color: {palette.scrollbar_thumb};\n"
+      f"  border-radius: 3px;\n"
+      f"  min-height: 28px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar::handle:vertical:hover {{\n"
+      f"  background-color: {palette.scrollbar_hover};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar::add-line:vertical,\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar::sub-line:vertical,\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar::add-page:vertical,\n"
+      f"#pymol3_panel_scenes QListView#scenes_list_view "
+      f"QScrollBar::sub-page:vertical {{\n"
+      f"  background: transparent;\n"
+      f"  height: 0px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QLineEdit#scenes_inline_editor {{\n"
+      f"  background-color: {palette.surface_input};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.accent_border};\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 0px 6px;\n"
+      f"  font-size: 13px;\n"
+      f"  selection-background-color: {palette.accent};\n"
+      f"  selection-color: {palette.text_on_accent};\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QToolTip {{\n"
+      f"  background-color: {palette.surface_menu};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 6px;\n"
+      f"  padding: 4px 8px;\n"
+      f"  font-size: 11px;\n"
+      f"}}\n"
+  )
+
+
+def build_context_menu_stylesheet(palette: ThemePalette) -> str:
+  """Builds a scoped QSS stylesheet for ``#scenes_context_menu``.
+
+  Overrides the light-only ``QMenu`` rules from ``data/pymol/base.css`` when
+  opening the Scenes panel context menu in either dark or light mode.
+
+  Args:
+    palette: Active dark or light ``ThemePalette``.
+
+  Returns:
+    Qt stylesheet string scoped to ``#scenes_context_menu``.
+  """
+  return (
+      f"#scenes_context_menu {{\n"
+      f"  background-color: {palette.surface_menu};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: 1px solid {palette.border_strong};\n"
+      f"  border-radius: 8px;\n"
+      f"  margin: 0px;\n"
+      f"  padding: 4px;\n"
+      f"}}\n"
+      f"#scenes_context_menu::item {{\n"
+      f"  background-color: transparent;\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: none;\n"
+      f"  padding: 6px 20px 6px 10px;\n"
+      f"  border-radius: 5px;\n"
+      f"}}\n"
+      f"#scenes_context_menu::item:selected {{\n"
+      f"  background-color: {palette.accent_subtle};\n"
+      f"  color: {palette.text_primary};\n"
+      f"  border: none;\n"
+      f"}}\n"
+      f"#scenes_context_menu::separator {{\n"
+      f"  height: 1px;\n"
+      f"  background-color: {palette.border_subtle};\n"
+      f"  margin: 4px 8px;\n"
+      f"}}\n"
+  )

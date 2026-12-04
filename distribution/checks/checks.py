@@ -1,17 +1,18 @@
-"""Runs the app's quick checks: ruff, ShellCheck and actionlint.
+"""Runs the app's checks: ruff, single-line imports, ShellCheck, actionlint.
 
     bazel run //distribution:checks            # check
     bazel run //distribution:checks -- --fix   # also apply ruff's fixes
 
 The tools come from pinned wheels (distribution/checks_requirements.in) and
-run on the checkout: ruff on the Python files in distribution/, with its
-pyproject.toml settings; ShellCheck on the shell scripts there; actionlint
-on the repository's workflows, with ShellCheck on its PATH, so that it
-also checks their run: scripts. All three run; the exit status is 1 if any
-of them failed.
+run on the checkout: ruff on the Python files in distribution/ and pymol3,
+with each pyproject.toml's settings; single-line/absolute import checks;
+ShellCheck on the shell scripts in distribution/; and actionlint on the
+repository's workflows, with ShellCheck on its PATH so it also checks their
+run: scripts. All checks run; the exit status is 1 if any failed.
 """
 
 import argparse
+import ast
 import os
 import pathlib
 import subprocess
@@ -148,6 +149,86 @@ def _tracked_files(root: pathlib.Path) -> list[str]:
     )
 
 
+def single_line_import_violations(source: str) -> list[tuple[int, str]]:
+  """Finds non-single-line, multi-name, or relative import statements.
+
+  Args:
+    source: Python source text to inspect.
+
+  Returns:
+    Sorted ``(line_number, message)`` pairs for each violating import.
+  """
+  tmp_tree = ast.parse(source)
+  tmp_violations: list[tuple[int, str]] = []
+  for tmp_node in ast.walk(tmp_tree):
+    if not isinstance(tmp_node, (ast.Import, ast.ImportFrom)):
+      continue
+    tmp_end_line = tmp_node.end_lineno or tmp_node.lineno
+    if len(tmp_node.names) > 1 or tmp_end_line > tmp_node.lineno:
+      tmp_violations.append((
+        tmp_node.lineno,
+        "only single-line imports of one name are allowed",
+      ))
+    if isinstance(tmp_node, ast.ImportFrom) and tmp_node.level > 0:
+      tmp_violations.append((
+        tmp_node.lineno,
+        "relative imports are not allowed; use absolute imports",
+      ))
+  return sorted(tmp_violations)
+
+
+def _pymol3_python_files(files: list[str]) -> list[str]:
+  """Selects tracked Python files in ``modules/pymol3/`` and ``tests/pymol3_*``.
+
+  Args:
+    files: Tracked file paths relative to the repository root.
+
+  Returns:
+    Sorted relative paths of PyMOL+ Python modules and test files.
+  """
+  tmp_selected: list[str] = []
+  for tmp_path in files:
+    if not tmp_path.endswith(".py"):
+      continue
+    if tmp_path.startswith("modules/pymol3/"):
+      tmp_selected.append(tmp_path)
+      continue
+    tmp_parts = pathlib.PurePosixPath(tmp_path).parts
+    if (
+      len(tmp_parts) >= 2
+      and tmp_parts[0] == "tests"
+      and tmp_parts[1].startswith("pymol3_")
+    ):
+      tmp_selected.append(tmp_path)
+  return sorted(tmp_selected)
+
+
+def _check_single_line_imports(
+  root: pathlib.Path, files: list[str]
+) -> bool:
+  """Checks that every import in ``files`` stays on one line with one name.
+
+  Args:
+    root: Checkout root directory that ``files`` are relative to.
+    files: Relative Python file paths to verify.
+
+  Returns:
+    True when ``files`` is non-empty and every import passes; else False.
+  """
+  if not files:
+    print("single-line-imports: no files to check, FAILED")
+    return False
+  tmp_failed = False
+  for tmp_path in sorted(files):
+    tmp_source = (root / tmp_path).read_text(encoding="utf-8")
+    for tmp_line, tmp_message in single_line_import_violations(tmp_source):
+      print(f"{tmp_path}:{tmp_line}: {tmp_message}")
+      tmp_failed = True
+  tmp_status = "FAILED" if tmp_failed else "passed"
+  print(f"single-line-imports: {len(files)} files, {tmp_status}")
+  return not tmp_failed
+
+
 def _run(
   title: str,
   command: list[str],
@@ -191,13 +272,13 @@ def _run(
 
 
 def main(argv: list[str]) -> int:
-  """Runs ruff, ShellCheck and actionlint on the checkout.
+  """Runs ruff, single-line import checks, ShellCheck, and actionlint.
 
   Args:
     argv: The command-line arguments, without the program name.
 
   Returns:
-    0 if all three passed, else 1.
+    0 if all checks passed, else 1.
   """
   tmp_parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
   tmp_parser.add_argument(
@@ -222,14 +303,36 @@ def main(argv: list[str]) -> int:
   tmp_env["PATH"] = os.pathsep.join(
     [str(tmp_shellcheck.parent), tmp_env.get("PATH", "")]
   )
+  tmp_ruff_flags = ["--fix"] if tmp_arguments.fix else []
+  tmp_ruff = str(tool("ruff"))
+  tmp_dist_python_files = [
+    tmp_path for tmp_path in tmp_app_files if tmp_path.endswith(".py")
+  ]
+  tmp_pymol3_files = _pymol3_python_files(tmp_files)
+  tmp_owned_files = [
+    f"{_APP}/{tmp_path}"
+    for tmp_path in tmp_dist_python_files
+    if not tmp_path.startswith("edited/")
+  ] + tmp_pymol3_files
   tmp_results = [
     _run(
       "ruff",
-      [str(tool("ruff")), "check", "--force-exclude"]
-      + (["--fix"] if tmp_arguments.fix else []),
-      [tmp_path for tmp_path in tmp_app_files if tmp_path.endswith(".py")],
+      [tmp_ruff, "check", "--force-exclude", *tmp_ruff_flags],
+      tmp_dist_python_files,
       tmp_app,
     ),
+  ]
+  if tmp_pymol3_files:
+    tmp_results.append(
+      _run(
+        "ruff (pymol3)",
+        [tmp_ruff, "check", *tmp_ruff_flags],
+        tmp_pymol3_files,
+        tmp_root,
+      )
+    )
+  tmp_results.extend([
+    _check_single_line_imports(tmp_root, tmp_owned_files),
     _run(
       "shellcheck",
       [str(tmp_shellcheck)],
@@ -248,7 +351,7 @@ def main(argv: list[str]) -> int:
       tmp_root,
       tmp_env,
     ),
-  ]
+  ])
   return 0 if all(tmp_results) else 1
 
 

@@ -98,3 +98,9 @@ py_test(
     legacy_create_init = False,
     deps = ["//distribution/windows:pe_imports"],
 )
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)

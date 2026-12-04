@@ -11,8 +11,7 @@ import os
 import pytest
 
 import pymol.gui
-
-from . import qt_binding
+from tests.pymol3_ui import qt_binding
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 

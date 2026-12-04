@@ -39,3 +39,9 @@ py_test(
     main = "//distribution/bundle:tests/run_bundle_smoke_test.py",
     target_compatible_with = ["@platforms//os:macos"],
 )
+
+filegroup(
+    name = "python_srcs",
+    srcs = glob(["**/*.py"]),
+    visibility = ["//distribution/checks:__pkg__"],
+)

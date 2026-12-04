@@ -20,8 +20,11 @@ _RUFF_SETTINGS = (
   "indent-width = 2\n"
   'extend-exclude = ["edited"]\n'
   "[tool.ruff.lint]\n"
-  'extend-select = ["I"]\n'
+  'extend-select = ["I", "PLC0415", "TID252"]\n'
+  "[tool.ruff.lint.flake8-tidy-imports]\n"
+  'ban-relative-imports = "all"\n'
   "[tool.ruff.lint.isort]\n"
+  "force-single-line = true\n"
   "lines-after-imports = 2\n"
 )
 """The app's ruff settings (distribution/pyproject.toml): edited/ excluded."""
@@ -87,7 +90,7 @@ class ToolsTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-  """Runs the three checks on fixture trees."""
+  """Runs the checks suite on fixture trees."""
 
   def setUp(self) -> None:
     """Writes a tree with one problem for each tool.
@@ -236,6 +239,74 @@ class MainTest(unittest.TestCase):
     self.assertNotIn(
       "import os",
       (self.root / "distribution" / "tool.py").read_text(encoding="utf-8"),
+    )
+
+  def test_single_line_imports_enforced_and_fixable(self) -> None:
+    """Multi-name and multi-line imports fail in distribution and pymol3."""
+    self._fix_problems()
+    self._write(
+      "pyproject.toml",
+      "[tool.ruff]\n"
+      "indent-width = 2\n"
+      'src = ["modules"]\n'
+      "[tool.ruff.lint]\n"
+      'select = ["E4", "E7", "E9", "F", "I", "PLC0415", "TID252"]\n'
+      "[tool.ruff.lint.flake8-tidy-imports]\n"
+      'ban-relative-imports = "all"\n'
+      "[tool.ruff.lint.isort]\n"
+      "force-single-line = true\n"
+      'known-first-party = ["pymol3"]\n',
+    )
+    (self.root / "modules" / "pymol3").mkdir(parents=True)
+    (self.root / "tests" / "pymol3_demo").mkdir(parents=True)
+    self._write(
+      "distribution/tool.py",
+      "from os import path, sep\n\n\nprint(path, sep)\n",
+    )
+    self._write(
+      "modules/pymol3/demo.py",
+      "from os import (\n  join,\n)\n\nprint(join)\n",
+    )
+    self._write(
+      "tests/pymol3_demo/test_demo.py",
+      "from pymol3 import app, ui\n\nprint(app, ui)\n",
+    )
+    self._write(
+      "tests/pymol3_demo/test_rel.py",
+      "from ..pymol3_ui import qt_binding\n\nprint(qt_binding)\n",
+    )
+
+    tmp_status, tmp_output = self._main()
+
+    self.assertEqual(tmp_status, 1)
+    self.assertIn("distribution/tool.py:1:", tmp_output)
+    self.assertIn("modules/pymol3/demo.py:1:", tmp_output)
+    self.assertIn("tests/pymol3_demo/test_demo.py:1:", tmp_output)
+    self.assertIn("tests/pymol3_demo/test_rel.py:1:", tmp_output)
+    self.assertIn("TID252", tmp_output)
+
+    (self.root / "tests" / "pymol3_demo" / "test_rel.py").unlink()
+
+    tmp_fix_output = io.StringIO()
+    with contextlib.redirect_stdout(tmp_fix_output):
+      tmp_fixed_status = checks.main(["--root", str(self.root), "--fix"])
+
+    self.assertEqual(tmp_fixed_status, 0, tmp_fix_output.getvalue())
+    self.assertIn(
+      "from os import path\nfrom os import sep\n",
+      (self.root / "distribution" / "tool.py").read_text(encoding="utf-8"),
+    )
+    self.assertIn(
+      "from os import join\n",
+      (self.root / "modules" / "pymol3" / "demo.py").read_text(
+        encoding="utf-8"
+      ),
+    )
+    self.assertIn(
+      "from pymol3 import app\nfrom pymol3 import ui\n",
+      (self.root / "tests" / "pymol3_demo" / "test_demo.py").read_text(
+        encoding="utf-8"
+      ),
     )
 
 
