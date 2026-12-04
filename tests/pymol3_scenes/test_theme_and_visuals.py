@@ -396,6 +396,7 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   tmp_rename = tmp_delegate.rename_button_rect(tmp_row_rectangle)
   tmp_update = tmp_delegate.update_button_rect(tmp_row_rectangle)
   tmp_delete = tmp_delegate.delete_button_rect(tmp_row_rectangle)
+  tmp_drag = tmp_delegate.drag_handle_rect(tmp_row_rectangle)
 
   assert tmp_card.height() < tmp_row_rectangle.height()
   assert tmp_thumbnail.size() == qt.QtCore.QSize(96, 54)
@@ -406,8 +407,16 @@ def test_delegate_card_geometry_and_non_overlapping_rects(scene_window):
   assert tmp_card.contains(tmp_rename)
   assert tmp_card.contains(tmp_update)
   assert tmp_card.contains(tmp_delete)
+  assert tmp_card.contains(tmp_drag)
 
   assert not tmp_thumbnail.intersects(tmp_text)
+  assert not tmp_thumbnail.intersects(tmp_drag)
+  assert not tmp_text.intersects(tmp_drag)
+  assert tmp_drag.left() == tmp_delete.left()
+  assert tmp_drag.bottom() < tmp_delete.top()
+  assert not tmp_drag.intersects(tmp_update)
+  assert not tmp_drag.intersects(tmp_rename)
+  assert not tmp_drag.intersects(tmp_delete)
   assert tmp_update.left() < tmp_rename.left() < tmp_delete.left()
   assert not tmp_update.intersects(tmp_rename)
   assert not tmp_rename.intersects(tmp_delete)
@@ -1446,10 +1455,10 @@ def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
   assert tmp_editor.text() == "caf 01"
 
 
-def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
+def test_active_card_shows_scene_prefix_drag_grip_and_trash(
     scene_window, monkeypatch
 ):
-  """Cards render Active view, Scene #X, trash/rename icons, and no grip dots.
+  """Cards render Scene #X, top-right drag grip, and rename/trash icons.
 
   Args:
     scene_window: Main window fixture ensuring an active ``QApplication``.
@@ -1555,7 +1564,7 @@ def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
     finally:
       tmp_painter.end()
 
-  assert "draw_drag_grip" not in tmp_calls
+  assert tmp_calls.count("draw_drag_grip") == 2
   assert "draw_close" not in tmp_calls
   assert "draw_trash" in tmp_calls
   assert "draw_rename" in tmp_calls
@@ -1564,6 +1573,20 @@ def test_active_card_shows_active_view_badge_scene_prefix_no_grip_and_trash(
   assert "Scene #2" in tmp_drawn_texts
   assert not any("#1 · Active view" in tmp_text for tmp_text in tmp_drawn_texts)
   assert not any("..." in tmp_text for tmp_text in tmp_drawn_texts)
+
+  tmp_calls.clear()
+  tmp_canvas.fill(qt.QtCore.Qt.GlobalColor.transparent)
+  tmp_delegate.set_editing_row(0)
+  tmp_delegate.set_hover_state(0)
+  tmp_option = qt.QtWidgets.QStyleOptionViewItem()
+  tmp_option.rect = qt.QtCore.QRect(0, 0, 344, _scenes_panel.ROW_HEIGHT)
+  tmp_option.state = qt.QtWidgets.QStyle.StateFlag.State_Enabled
+  tmp_painter = _SpyPainter(tmp_canvas)
+  try:
+    tmp_delegate.paint(tmp_painter, tmp_option, tmp_model.index(0, 0))
+  finally:
+    tmp_painter.end()
+  assert "draw_drag_grip" not in tmp_calls
 
 
 def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
@@ -1714,3 +1737,178 @@ def test_ctrl_alt_s_shortcut_creates_scene_and_keeps_ctrl_s_free(
   assert _scenes_panel._new_scene_shortcut_label() == "Cmd+Alt+S"
   monkeypatch.setattr(sys, "platform", "linux")
   assert _scenes_panel._new_scene_shortcut_label() == "Ctrl+Alt+S"
+
+
+def test_drag_handle_cursors_tooltip_and_handle_only_drag(
+    scene_window, monkeypatch
+):
+  """Drag grip shows open/closed hand cursors, tooltip, and grip-only drag.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Observes scene commands and ``QDrag.exec``.
+  """
+  import pymol.cmd
+  from pymol3 import scenes
+  from pymol3 import ui
+
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_delegate = tmp_view.itemDelegate()
+  tmp_view.resize(380, 240)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_index = tmp_view.model().index(0, 0)
+  tmp_row_rectangle = tmp_view.visualRect(tmp_index)
+  tmp_drag_point = tmp_delegate.drag_handle_rect(tmp_row_rectangle).center()
+  tmp_body_point = tmp_row_rectangle.center()
+  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
+
+  tmp_view.mouseMoveEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseMove,
+          qt.QtCore.QPointF(tmp_drag_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
+          qt.QtCore.Qt.MouseButton.NoButton,
+          qt.QtCore.Qt.MouseButton.NoButton,
+          tmp_modifiers,
+      )
+  )
+  assert (
+      tmp_view.viewport().cursor().shape()
+      == qt.QtCore.Qt.CursorShape.OpenHandCursor
+  )
+
+  tmp_help_event = qt.QtGui.QHelpEvent(
+      qt.QtCore.QEvent.Type.ToolTip,
+      tmp_drag_point,
+      tmp_view.viewport().mapToGlobal(tmp_drag_point),
+  )
+  assert tmp_view.viewportEvent(tmp_help_event) is True
+  assert tmp_widget.tooltip_popup._text == "Drag to reorder scene"
+
+  tmp_view.mouseMoveEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseMove,
+          qt.QtCore.QPointF(tmp_body_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
+          qt.QtCore.Qt.MouseButton.NoButton,
+          qt.QtCore.Qt.MouseButton.NoButton,
+          tmp_modifiers,
+      )
+  )
+  assert (
+      tmp_view.viewport().cursor().shape()
+      == qt.QtCore.Qt.CursorShape.PointingHandCursor
+  )
+
+  tmp_view.leaveEvent(qt.QtCore.QEvent(qt.QtCore.QEvent.Type.Leave))
+  assert (
+      tmp_view.viewport().cursor().shape()
+      == qt.QtCore.Qt.CursorShape.ArrowCursor
+  )
+
+  tmp_drag_calls = []
+  monkeypatch.setattr(
+      qt.QtGui.QDrag, "exec", lambda *_args: tmp_drag_calls.append(True) or 0
+  )
+  tmp_calls = []
+  tmp_real_scene = pymol.cmd.scene
+  monkeypatch.setattr(
+      pymol.cmd,
+      "scene",
+      lambda *args, **kwargs: (
+          tmp_calls.append(args),
+          tmp_real_scene(*args, **kwargs),
+      )[1],
+  )
+
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_body_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  assert tmp_view._pressed_action is None
+  tmp_view.startDrag(qt.QtCore.Qt.DropAction.MoveAction)
+  assert tmp_drag_calls == []
+
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_body_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  tmp_view.mouseReleaseEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonRelease,
+          qt.QtCore.QPointF(tmp_body_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
+          tmp_button,
+          qt.QtCore.Qt.MouseButton.NoButton,
+          tmp_modifiers,
+      )
+  )
+  assert tmp_calls == [("001", "recall")]
+
+  tmp_calls.clear()
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_drag_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  assert tmp_view._pressed_action == "drag"
+  assert (
+      tmp_view.viewport().cursor().shape()
+      == qt.QtCore.Qt.CursorShape.ClosedHandCursor
+  )
+  tmp_view.startDrag(qt.QtCore.Qt.DropAction.MoveAction)
+  assert tmp_drag_calls == [True]
+  assert (
+      tmp_view.viewport().cursor().shape()
+      != qt.QtCore.Qt.CursorShape.ClosedHandCursor
+  )
+
+  tmp_view.mousePressEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          qt.QtCore.QPointF(tmp_drag_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
+          tmp_button,
+          tmp_button,
+          tmp_modifiers,
+      )
+  )
+  tmp_view.mouseReleaseEvent(
+      qt.QtGui.QMouseEvent(
+          qt.QtCore.QEvent.Type.MouseButtonRelease,
+          qt.QtCore.QPointF(tmp_drag_point),
+          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
+          tmp_button,
+          qt.QtCore.Qt.MouseButton.NoButton,
+          tmp_modifiers,
+      )
+  )
+  assert tmp_calls == []
+  assert (
+      tmp_view.viewport().cursor().shape()
+      == qt.QtCore.Qt.CursorShape.OpenHandCursor
+  )

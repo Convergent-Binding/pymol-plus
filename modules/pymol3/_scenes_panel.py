@@ -717,19 +717,35 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         ACTION_BUTTON_SIZE,
     )
 
-  def text_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
-    """Computes the full-width Line 1 content area inside a scene card.
+  def drag_handle_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the hit target rectangle for the row's top-right drag grip.
 
     Args:
       row_rect: Outer bounding rectangle of the row slot.
 
     Returns:
-      Content rectangle for scene title and metadata lines.
+      Square drag-handle rectangle near the card's top-right corner.
+    """
+    tmp_card = self.card_rect(row_rect)
+    tmp_top = tmp_card.top() + 8
+    tmp_left = tmp_card.right() - ACTION_BUTTON_SIZE - 8
+    return QtCore.QRect(
+        tmp_left, tmp_top, ACTION_BUTTON_SIZE, ACTION_BUTTON_SIZE
+    )
+
+  def text_rect(self, row_rect: QtCore.QRect) -> QtCore.QRect:
+    """Computes the Line 1 content area inside a scene card.
+
+    Args:
+      row_rect: Outer bounding rectangle of the row slot.
+
+    Returns:
+      Content rectangle for scene title clear of the top-right drag grip.
     """
     tmp_card = self.card_rect(row_rect)
     tmp_thumb = self.thumbnail_rect(row_rect)
     tmp_left = tmp_thumb.right() + 12
-    tmp_right = tmp_card.right() - 10
+    tmp_right = self.drag_handle_rect(row_rect).left() - 6
     return QtCore.QRect(
         tmp_left,
         tmp_card.top() + 8,
@@ -1129,6 +1145,44 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         self._color("danger" if tmp_delete_hovered else "text_secondary"),
     )
 
+  def _paint_drag_handle(
+      self,
+      painter: QtGui.QPainter,
+      row_rect: QtCore.QRect,
+      row_index: int,
+      device_scale: float,
+  ) -> None:
+    """Paints the top-right six-dot drag-reorder grip icon on a scene card.
+
+    Args:
+      painter: Active Qt painter.
+      row_rect: Outer row slot rectangle.
+      row_index: Zero-based row index being painted.
+      device_scale: Active physical pixel ratio for crisp hover pill borders.
+    """
+    tmp_drag_rect = self.drag_handle_rect(row_rect)
+    tmp_row_hovered = self._hovered_row == row_index
+    tmp_drag_hovered = tmp_row_hovered and self._hovered_action == "drag"
+    if tmp_drag_hovered:
+      tmp_stroke = _aligned_stroke_width(1.0, device_scale)
+      painter.setPen(QtGui.QPen(self._color("border_strong"), tmp_stroke))
+      painter.setBrush(self._color("surface_card"))
+      painter.drawRoundedRect(
+          _aligned_stroke_rect(tmp_drag_rect, tmp_stroke, device_scale),
+          6.0,
+          6.0,
+      )
+    tmp_icon_role = (
+        "text_primary"
+        if tmp_drag_hovered
+        else ("text_secondary" if tmp_row_hovered else "text_muted")
+    )
+    _icons.draw_drag_grip(
+        painter,
+        QtCore.QRectF(tmp_drag_rect).adjusted(3.0, 3.0, -3.0, -3.0),
+        self._color(tmp_icon_role),
+    )
+
   def paint(
       self,
       painter: QtGui.QPainter,
@@ -1183,6 +1237,8 @@ class _SceneItemDelegate(QtWidgets.QStyledItemDelegate):
         tmp_editing,
     )
 
+    if not tmp_editing:
+      self._paint_drag_handle(painter, option.rect, tmp_row_index, tmp_scale)
     if tmp_show_actions:
       self._paint_action_buttons(
           painter, option.rect, tmp_row_index, tmp_scale
@@ -1362,14 +1418,14 @@ class _ScenesListView(QtWidgets.QListView):
   def _action_at(
       self, index: QtCore.QModelIndex, position: QtCore.QPoint
   ) -> str | None:
-    """Returns which inline card action button contains ``position``, if any.
+    """Returns which inline card control contains ``position``, if any.
 
     Args:
       index: Row index under the pointer.
       position: Viewport coordinate.
 
     Returns:
-      ``"rename"``, ``"update"``, ``"delete"``, or None.
+      ``"drag"``, ``"rename"``, ``"update"``, ``"delete"``, or None.
     """
     if not index.isValid():
       return None
@@ -1382,6 +1438,8 @@ class _ScenesListView(QtWidgets.QListView):
     ):
       return None
     tmp_row_rectangle = self.visualRect(index)
+    if tmp_delegate.drag_handle_rect(tmp_row_rectangle).contains(position):
+      return "drag"
     if tmp_delegate.delete_button_rect(tmp_row_rectangle).contains(position):
       return "delete"
     if tmp_delegate.update_button_rect(tmp_row_rectangle).contains(position):
@@ -1389,6 +1447,18 @@ class _ScenesListView(QtWidgets.QListView):
     if tmp_delegate.rename_button_rect(tmp_row_rectangle).contains(position):
       return "rename"
     return None
+
+  def _update_viewport_cursor(self) -> None:
+    """Updates viewport cursor shape for drag-grip press, hover, and cards."""
+    if self._pressed_action == "drag":
+      tmp_cursor = QtCore.Qt.CursorShape.ClosedHandCursor
+    elif self._hovered_row >= 0 and self._hovered_action == "drag":
+      tmp_cursor = QtCore.Qt.CursorShape.OpenHandCursor
+    elif self._hovered_row >= 0:
+      tmp_cursor = QtCore.Qt.CursorShape.PointingHandCursor
+    else:
+      tmp_cursor = QtCore.Qt.CursorShape.ArrowCursor
+    self.viewport().setCursor(tmp_cursor)
 
   def _update_hover(self, row: int, action: str | None) -> None:
     """Updates delegate hover state and repaints only affected rows.
@@ -1412,11 +1482,7 @@ class _ScenesListView(QtWidgets.QListView):
           self.viewport().update(
               self.visualRect(tmp_model.index(tmp_dirty_row, 0))
           )
-    self.viewport().setCursor(
-        QtCore.Qt.CursorShape.PointingHandCursor
-        if row >= 0
-        else QtCore.Qt.CursorShape.ArrowCursor
-    )
+    self._update_viewport_cursor()
 
   def _drop_slot_for_position(self, position: QtCore.QPoint) -> int:
     """Computes the vertical insertion slot index for a drag position.
@@ -1482,6 +1548,7 @@ class _ScenesListView(QtWidgets.QListView):
       if isinstance(tmp_delegate, _SceneItemDelegate):
         tmp_delegate.set_editing_row(index.row())
       self._hovered_action = None
+      self._update_viewport_cursor()
       self.viewport().update(self.visualRect(index))
     return tmp_started
 
@@ -1503,16 +1570,16 @@ class _ScenesListView(QtWidgets.QListView):
     self.viewport().update()
 
   def mouseMoveEvent(self, event: QtGui.QMouseEvent) -> None:
-    """Tracks hovered card and action pills cleanly without disrupting edits.
+    """Tracks hover state or initiates grip-only drag when LeftButton is held.
 
     Args:
       event: Qt mouse move event.
     """
-    if (
-        self._pressed_action is not None
-        and (event.buttons() & QtCore.Qt.MouseButton.LeftButton)
-    ):
-      event.accept()
+    if event.buttons() & QtCore.Qt.MouseButton.LeftButton:
+      if self._pressed_action == "drag":
+        super().mouseMoveEvent(event)
+      else:
+        event.accept()
       return
     if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
       tmp_position = event.position().toPoint()
@@ -1562,11 +1629,18 @@ class _ScenesListView(QtWidgets.QListView):
       tmp_action = self._action_at(tmp_index, tmp_position)
       tmp_delegate = self.itemDelegate()
       if (
-          tmp_action in ("update", "rename", "delete")
+          tmp_action in ("update", "rename", "delete", "drag")
           and isinstance(tmp_delegate, _SceneItemDelegate)
           and self._show_tooltip_callback is not None
       ):
         tmp_row_rectangle = self.visualRect(tmp_index)
+        if tmp_action == "drag":
+          self._show_tooltip_callback(
+              event.globalPos(),
+              "Drag to reorder scene",
+              tmp_delegate.drag_handle_rect(tmp_row_rectangle),
+          )
+          return True
         if tmp_action == "update":
           self._show_tooltip_callback(
               event.globalPos(),
@@ -1621,6 +1695,7 @@ class _ScenesListView(QtWidgets.QListView):
       self._pressed_index = tmp_index
       self._pressed_action = self._action_at(tmp_index, tmp_position)
     super().mousePressEvent(event)
+    self._update_viewport_cursor()
 
   def mouseReleaseEvent(self, event: QtGui.QMouseEvent) -> None:
     """Triggers recall, inline update, or delete on plain left-click release.
@@ -1661,6 +1736,17 @@ class _ScenesListView(QtWidgets.QListView):
         elif tmp_pressed_action is None and tmp_release_action is None:
           self.recall_requested.emit(tmp_name)
     super().mouseReleaseEvent(event)
+    if self.state() != QtWidgets.QAbstractItemView.State.EditingState:
+      tmp_release_position = event.position().toPoint()
+      tmp_hover_index = self.indexAt(tmp_release_position)
+      if tmp_hover_index.isValid():
+        self._update_hover(
+            tmp_hover_index.row(),
+            self._action_at(tmp_hover_index, tmp_release_position),
+        )
+      else:
+        self._update_hover(-1, None)
+    self._update_viewport_cursor()
 
   def mouseDoubleClickEvent(self, event: QtGui.QMouseEvent) -> None:
     """Starts inline rename on double-click outside row action buttons.
@@ -1774,15 +1860,16 @@ class _ScenesListView(QtWidgets.QListView):
     tmp_menu.exec(event.globalPos())
 
   def startDrag(self, supported_actions: QtCore.Qt.DropAction) -> None:
-    """Starts an internal drag with a translucent ghost card and dimmed source.
+    """Starts an internal drag from the drag handle with a ghost card.
 
     Args:
       supported_actions: Drag actions allowed by Qt.
     """
-    if self._pressed_action is not None:
+    if self._pressed_action != "drag":
       self._press_position = None
       self._pressed_index = QtCore.QModelIndex()
       self._pressed_action = None
+      self._update_viewport_cursor()
       return
     tmp_indexes = self.selectedIndexes()
     tmp_model = self.model()
@@ -1792,6 +1879,7 @@ class _ScenesListView(QtWidgets.QListView):
     tmp_delegate = self.itemDelegate()
     tmp_drag = QtGui.QDrag(self)
     tmp_drag.setMimeData(tmp_model.mimeData(tmp_indexes))
+    self.viewport().setCursor(QtCore.Qt.CursorShape.ClosedHandCursor)
 
     if isinstance(tmp_delegate, _SceneItemDelegate):
       tmp_row_rectangle = self.visualRect(tmp_index)
@@ -1815,11 +1903,17 @@ class _ScenesListView(QtWidgets.QListView):
       finally:
         tmp_painter.end()
       tmp_drag.setPixmap(tmp_pixmap)
-      tmp_drag.setHotSpot(
-          QtCore.QPoint(
-              tmp_row_rectangle.width() // 2, tmp_row_rectangle.height() // 2
-          )
-      )
+      if (
+          self._press_position is not None
+          and tmp_row_rectangle.contains(self._press_position)
+      ):
+        tmp_drag.setHotSpot(self._press_position - tmp_row_rectangle.topLeft())
+      else:
+        tmp_drag.setHotSpot(
+            QtCore.QPoint(
+                tmp_row_rectangle.width() // 2, tmp_row_rectangle.height() // 2
+            )
+        )
       tmp_delegate.set_dragged_row(tmp_index.row())
       self.viewport().update()
 
@@ -1832,6 +1926,7 @@ class _ScenesListView(QtWidgets.QListView):
       self._pressed_index = QtCore.QModelIndex()
       self._pressed_action = None
       self._drop_slot = None
+      self._update_viewport_cursor()
       self.viewport().update()
 
   def dragEnterEvent(self, event: QtGui.QDragEnterEvent) -> None:
@@ -2592,8 +2687,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
         + 8
         + QtGui.QFontMetrics(tmp_hint_font).horizontalAdvance(tmp_hint_text)
     )
-    tmp_required_text = max(tmp_max_width, tmp_line2_width)
-    return max(344, tmp_required_text + 160)
+    return max(360, tmp_max_width + 188, tmp_line2_width + 160)
 
   def sizeHint(self) -> QtCore.QSize:
     """Suggests a comfortable docked width fitting max-length scene names.
@@ -2601,7 +2695,7 @@ class ScenesPanelWidget(QtWidgets.QWidget):
     Returns:
       Preferred widget size based on ``minimum_panel_width``.
     """
-    return QtCore.QSize(max(356, self.minimum_panel_width() + 12), 480)
+    return QtCore.QSize(max(372, self.minimum_panel_width() + 12), 480)
 
   def attach_dock_widget(
       self,
