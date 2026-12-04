@@ -9,6 +9,7 @@ import re
 import subprocess
 import sys
 
+import pymol
 import pymol.cmd
 from pymol3 import _icons
 from pymol3 import _scenes_panel
@@ -41,6 +42,80 @@ def _relative_luminance(color: qt.QtGui.QColor) -> float:
       + 0.7152 * tmp_channels[1]
       + 0.0722 * tmp_channels[2]
   )
+
+
+def _mouse_event(
+    view,
+    event_type,
+    point,
+    button=qt.QtCore.Qt.MouseButton.NoButton,
+    buttons=None,
+    modifiers=qt.QtCore.Qt.KeyboardModifier.NoModifier,
+):
+  """Constructs a viewport-relative ``QMouseEvent`` for list-view tests.
+
+  Args:
+    view: Target list view whose viewport maps global coordinates.
+    event_type: Qt mouse event type.
+    point: Viewport-local integer ``QPoint``.
+    button: Triggering Qt mouse button.
+    buttons: Held button mask; defaults to ``button``.
+    modifiers: Active Qt keyboard modifiers.
+
+  Returns:
+    Constructed ``QMouseEvent``.
+  """
+  tmp_held = button if buttons is None else buttons
+  return qt.QtGui.QMouseEvent(
+      event_type,
+      qt.QtCore.QPointF(point),
+      qt.QtCore.QPointF(view.viewport().mapToGlobal(point)),
+      button,
+      tmp_held,
+      modifiers,
+  )
+
+
+def _left_click(view, point) -> None:
+  """Sends a left mouse press and release at viewport coordinate ``point``.
+
+  Args:
+    view: Target list view.
+    point: Viewport-local integer ``QPoint``.
+  """
+  tmp_left = qt.QtCore.Qt.MouseButton.LeftButton
+  view.mousePressEvent(
+      _mouse_event(
+          view,
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          point,
+          button=tmp_left,
+      )
+  )
+  view.mouseReleaseEvent(
+      _mouse_event(
+          view,
+          qt.QtCore.QEvent.Type.MouseButtonRelease,
+          point,
+          button=tmp_left,
+          buttons=qt.QtCore.Qt.MouseButton.NoButton,
+      )
+  )
+
+
+def _assert_transparent_corners(image) -> None:
+  """Verifies all four corners of a rounded translucent widget are alpha 0.
+
+  Args:
+    image: Captured ``QImage`` of a rounded popup widget.
+  """
+  for tmp_corner_x, tmp_corner_y in (
+      (0, 0),
+      (image.width() - 1, 0),
+      (0, image.height() - 1),
+      (image.width() - 1, image.height() - 1),
+  ):
+    assert image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
 
 
 def _contrast_ratio(
@@ -273,9 +348,7 @@ def test_vector_icon_drawers_render_non_empty_antialiased_pixmaps():
       _icons.draw_trash,
       _icons.draw_camera,
       _icons.draw_drag_grip,
-      _icons.draw_float,
       _icons.draw_warning,
-      _icons.draw_play,
       _icons.draw_rename,
   )
   for tmp_scale in (1.0, 2.0):
@@ -517,7 +590,7 @@ def test_delegate_paints_all_states_in_dark_and_light_modes(scene_window):
       1, _scenes_panel.MAX_SCALED_CACHE_ENTRIES + 5
   ):
     tmp_delegate._scaled_thumbnail(
-        tmp_pixmap, qt.QtCore.QSize(tmp_width, 54), 1.5
+        tmp_pixmap, qt.QtCore.QSize(tmp_width, 90), 1.5
     )
   assert (
       len(tmp_delegate._scaled_cache)
@@ -601,27 +674,7 @@ def test_row_inline_update_button_updates_without_recalling(
   tmp_update_rectangle = tmp_view.itemDelegate().update_button_rect(
       tmp_view.visualRect(tmp_first_index)
   )
-  tmp_center = tmp_update_rectangle.center()
-  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
-  tmp_press = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonPress,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
-      tmp_button,
-      tmp_button,
-      tmp_modifiers,
-  )
-  tmp_release = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonRelease,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
-      tmp_button,
-      qt.QtCore.Qt.MouseButton.NoButton,
-      tmp_modifiers,
-  )
-  tmp_view.mousePressEvent(tmp_press)
-  tmp_view.mouseReleaseEvent(tmp_release)
+  _left_click(tmp_view, tmp_update_rectangle.center())
 
   assert len(tmp_calls) == 1
   assert tmp_calls[0][0] == ("001", "update")
@@ -655,15 +708,9 @@ def test_hover_tracking_updates_delegate_state_and_clears_on_leave(
       (tmp_delegate.update_button_rect(tmp_row_rectangle).center(), "update"),
       (tmp_delegate.delete_button_rect(tmp_row_rectangle).center(), "delete"),
   ):
-    tmp_move = qt.QtGui.QMouseEvent(
-        qt.QtCore.QEvent.Type.MouseMove,
-        qt.QtCore.QPointF(tmp_target),
-        qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_target)),
-        qt.QtCore.Qt.MouseButton.NoButton,
-        qt.QtCore.Qt.MouseButton.NoButton,
-        qt.QtCore.Qt.KeyboardModifier.NoModifier,
+    tmp_view.mouseMoveEvent(
+        _mouse_event(tmp_view, qt.QtCore.QEvent.Type.MouseMove, tmp_target)
     )
-    tmp_view.mouseMoveEvent(tmp_move)
     assert tmp_delegate._hovered_row == 0
     assert tmp_delegate._hovered_action == tmp_expected_action
 
@@ -750,13 +797,7 @@ def test_context_menu_uses_scoped_theme_and_icons(scene_window):
         qt.QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
     )
     tmp_menu_image = tmp_menu.grab().toImage()
-    for tmp_corner_x, tmp_corner_y in (
-        (0, 0),
-        (tmp_menu_image.width() - 1, 0),
-        (0, tmp_menu_image.height() - 1),
-        (tmp_menu_image.width() - 1, tmp_menu_image.height() - 1),
-    ):
-      assert tmp_menu_image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
+    _assert_transparent_corners(tmp_menu_image)
   finally:
     tmp_menu.deleteLater()
 
@@ -906,13 +947,7 @@ def test_context_menu_overrides_base_css_and_preserves_window_menus(
         tmp_menu_image.pixelColor(12, 12)
         == qt.QtGui.QColor(_theme.DARK_PALETTE.surface_menu)
     )
-    for tmp_corner_x, tmp_corner_y in (
-        (0, 0),
-        (tmp_menu_image.width() - 1, 0),
-        (0, tmp_menu_image.height() - 1),
-        (tmp_menu_image.width() - 1, tmp_menu_image.height() - 1),
-    ):
-      assert tmp_menu_image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
+    _assert_transparent_corners(tmp_menu_image)
   finally:
     tmp_menu.deleteLater()
 
@@ -955,37 +990,15 @@ def test_editing_hides_row_action_buttons_and_blocks_hover_disruption(
   tmp_delete_bottom = qt.QtCore.QPoint(
       tmp_delete_rectangle.center().x(), tmp_delete_rectangle.bottom()
   )
-  tmp_move = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseMove,
-      qt.QtCore.QPointF(tmp_delete_bottom),
-      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_bottom)),
-      qt.QtCore.Qt.MouseButton.NoButton,
-      qt.QtCore.Qt.MouseButton.NoButton,
-      qt.QtCore.Qt.KeyboardModifier.NoModifier,
+  tmp_view.mouseMoveEvent(
+      _mouse_event(
+          tmp_view, qt.QtCore.QEvent.Type.MouseMove, tmp_delete_bottom
+      )
   )
-  tmp_view.mouseMoveEvent(tmp_move)
   assert tmp_view._action_at(tmp_index, tmp_delete_bottom) is None
   assert tmp_editor.text() == "Still editing"
 
-  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_press = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonPress,
-      qt.QtCore.QPointF(tmp_delete_bottom),
-      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_bottom)),
-      tmp_button,
-      tmp_button,
-      qt.QtCore.Qt.KeyboardModifier.NoModifier,
-  )
-  tmp_release = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonRelease,
-      qt.QtCore.QPointF(tmp_delete_bottom),
-      qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_bottom)),
-      tmp_button,
-      qt.QtCore.Qt.MouseButton.NoButton,
-      qt.QtCore.Qt.KeyboardModifier.NoModifier,
-  )
-  tmp_view.mousePressEvent(tmp_press)
-  tmp_view.mouseReleaseEvent(tmp_release)
+  _left_click(tmp_view, tmp_delete_bottom)
   assert pymol.cmd.get_scene_list() == ["001"]
 
 
@@ -1024,16 +1037,13 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
   tmp_body_point = tmp_row_rectangle.center()
   tmp_delete_point = tmp_delegate.delete_button_rect(tmp_row_rectangle).center()
   tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
 
   tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
+      _mouse_event(
+          tmp_view,
           qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_delete_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_delete_point)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
+          tmp_delete_point,
+          button=tmp_button,
       )
   )
   assert tmp_view._pressed_action == "delete"
@@ -1046,13 +1056,11 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
   assert tmp_view._press_position is None
 
   tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
+      _mouse_event(
+          tmp_view,
           qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_body_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
+          tmp_body_point,
+          button=tmp_button,
       )
   )
   tmp_slip_point = qt.QtCore.QPoint(tmp_body_point.x() + 1, tmp_body_point.y())
@@ -1062,13 +1070,12 @@ def test_action_press_drag_and_card_slip_never_trigger_accidental_actions(
       lambda _index, _position: "delete",
   )
   tmp_view.mouseReleaseEvent(
-      qt.QtGui.QMouseEvent(
+      _mouse_event(
+          tmp_view,
           qt.QtCore.QEvent.Type.MouseButtonRelease,
-          qt.QtCore.QPointF(tmp_slip_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_slip_point)),
-          tmp_button,
-          qt.QtCore.Qt.MouseButton.NoButton,
-          tmp_modifiers,
+          tmp_slip_point,
+          button=tmp_button,
+          buttons=qt.QtCore.Qt.MouseButton.NoButton,
       )
   )
   assert tmp_calls == []
@@ -1283,13 +1290,7 @@ def test_all_panel_buttons_provide_tooltips(scene_window):
           qt.QtCore.Qt.WidgetAttribute.WA_TranslucentBackground
       )
       tmp_image = tmp_widget.tooltip_popup.grab().toImage()
-      for tmp_corner_x, tmp_corner_y in (
-          (0, 0),
-          (tmp_image.width() - 1, 0),
-          (0, tmp_image.height() - 1),
-          (tmp_image.width() - 1, tmp_image.height() - 1),
-      ):
-        assert tmp_image.pixelColor(tmp_corner_x, tmp_corner_y).alpha() == 0
+      _assert_transparent_corners(tmp_image)
       assert (
           tmp_image.pixelColor(
               tmp_image.width() // 2, tmp_image.height() // 2
@@ -1323,30 +1324,9 @@ def test_row_inline_rename_button_opens_editor_without_recalling(scene_window):
   qt.QtWidgets.QApplication.processEvents()
 
   tmp_row_rectangle = tmp_view.visualRect(tmp_view.model().index(0, 0))
-  tmp_center = tmp_view.itemDelegate().rename_button_rect(
-      tmp_row_rectangle
-  ).center()
-  tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
-  tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_center),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
-      )
-  )
-  tmp_view.mouseReleaseEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseButtonRelease,
-          qt.QtCore.QPointF(tmp_center),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_center)),
-          tmp_button,
-          qt.QtCore.Qt.MouseButton.NoButton,
-          tmp_modifiers,
-      )
+  _left_click(
+      tmp_view,
+      tmp_view.itemDelegate().rename_button_rect(tmp_row_rectangle).center(),
   )
 
   assert tmp_view.state() == qt.QtWidgets.QAbstractItemView.State.EditingState
@@ -1504,7 +1484,9 @@ def test_active_card_shows_scene_prefix_drag_grip_and_trash(
   assert "draw_drag_grip" not in tmp_calls
 
 
-def test_rename_editor_spacing_hint_and_centered_active_badge(scene_window):
+def test_rename_editor_spacing_and_ascii_hint_without_active_badge(
+    scene_window,
+):
   """Rename box stays clear of Scene #X, shows ASCII info, omits Active view.
 
   Args:
@@ -1604,7 +1586,7 @@ def test_ctrl_alt_s_shortcut_creates_scene_and_keeps_ctrl_s_free(
     monkeypatch: Switches ``sys.platform`` to verify macOS shortcut labels.
   """
   tmp_save_calls = []
-  tmp_save_shortcut = qt.QtGui.QShortcut(
+  tmp_save_shortcut = qt.QtWidgets.QShortcut(
       qt.QtGui.QKeySequence("Ctrl+S"), scene_window
   )
   tmp_save_shortcut.activated.connect(lambda: tmp_save_calls.append(True))
@@ -1669,17 +1651,9 @@ def test_drag_handle_cursors_tooltip_and_handle_only_drag(
   tmp_drag_point = tmp_delegate.drag_handle_rect(tmp_row_rectangle).center()
   tmp_body_point = tmp_row_rectangle.center()
   tmp_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
 
   tmp_view.mouseMoveEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseMove,
-          qt.QtCore.QPointF(tmp_drag_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
-          qt.QtCore.Qt.MouseButton.NoButton,
-          qt.QtCore.Qt.MouseButton.NoButton,
-          tmp_modifiers,
-      )
+      _mouse_event(tmp_view, qt.QtCore.QEvent.Type.MouseMove, tmp_drag_point)
   )
   assert (
       tmp_view.viewport().cursor().shape()
@@ -1695,14 +1669,7 @@ def test_drag_handle_cursors_tooltip_and_handle_only_drag(
   assert tmp_widget.tooltip_popup._text == "Drag to reorder scene"
 
   tmp_view.mouseMoveEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseMove,
-          qt.QtCore.QPointF(tmp_body_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
-          qt.QtCore.Qt.MouseButton.NoButton,
-          qt.QtCore.Qt.MouseButton.NoButton,
-          tmp_modifiers,
-      )
+      _mouse_event(tmp_view, qt.QtCore.QEvent.Type.MouseMove, tmp_body_point)
   )
   assert (
       tmp_view.viewport().cursor().shape()
@@ -1731,50 +1698,27 @@ def test_drag_handle_cursors_tooltip_and_handle_only_drag(
   )
 
   tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
+      _mouse_event(
+          tmp_view,
           qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_body_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
+          tmp_body_point,
+          button=tmp_button,
       )
   )
   assert tmp_view._pressed_action is None
   tmp_view.startDrag(qt.QtCore.Qt.DropAction.MoveAction)
   assert tmp_drag_calls == []
 
-  tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_body_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
-      )
-  )
-  tmp_view.mouseReleaseEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseButtonRelease,
-          qt.QtCore.QPointF(tmp_body_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_body_point)),
-          tmp_button,
-          qt.QtCore.Qt.MouseButton.NoButton,
-          tmp_modifiers,
-      )
-  )
+  _left_click(tmp_view, tmp_body_point)
   assert tmp_calls == [("001", "recall")]
 
   tmp_calls.clear()
   tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
+      _mouse_event(
+          tmp_view,
           qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_drag_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
+          tmp_drag_point,
+          button=tmp_button,
       )
   )
   assert tmp_view._pressed_action == "drag"
@@ -1789,28 +1733,274 @@ def test_drag_handle_cursors_tooltip_and_handle_only_drag(
       != qt.QtCore.Qt.CursorShape.ClosedHandCursor
   )
 
-  tmp_view.mousePressEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseButtonPress,
-          qt.QtCore.QPointF(tmp_drag_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
-          tmp_button,
-          tmp_button,
-          tmp_modifiers,
-      )
-  )
-  tmp_view.mouseReleaseEvent(
-      qt.QtGui.QMouseEvent(
-          qt.QtCore.QEvent.Type.MouseButtonRelease,
-          qt.QtCore.QPointF(tmp_drag_point),
-          qt.QtCore.QPointF(tmp_view.viewport().mapToGlobal(tmp_drag_point)),
-          tmp_button,
-          qt.QtCore.Qt.MouseButton.NoButton,
-          tmp_modifiers,
-      )
-  )
+  _left_click(tmp_view, tmp_drag_point)
   assert tmp_calls == []
   assert (
       tmp_view.viewport().cursor().shape()
       == qt.QtCore.Qt.CursorShape.OpenHandCursor
   )
+
+
+def test_inline_editor_invalid_rename_keeps_error_tooltip_visible(scene_window):
+  """Invalid commit from #scenes_inline_editor keeps notice and error tooltip.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_dock = ui.get_dock_panel(scenes.PANEL_ID).dock_widget
+  tmp_dock.show()
+  tmp_widget = tmp_dock.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_view.resize(440, 260)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_view.edit(tmp_view.model().index(0, 0))
+  tmp_editor = tmp_view.findChild(
+      qt.QtWidgets.QLineEdit, "scenes_inline_editor"
+  )
+  assert tmp_editor is not None
+  tmp_editor.setText("002")
+  qt.QtWidgets.QApplication.sendEvent(
+      tmp_editor,
+      qt.QtGui.QKeyEvent(
+          qt.QtCore.QEvent.Type.KeyPress,
+          int(qt.QtCore.Qt.Key.Key_Return),
+          qt.QtCore.Qt.KeyboardModifier.NoModifier,
+      ),
+  )
+  qt.QtWidgets.QApplication.processEvents()
+
+  assert "002" in tmp_widget.notice_label.text()
+  assert not tmp_widget.notice_banner.isHidden()
+  assert tmp_widget.tooltip_popup.isVisible()
+  assert "already exists" in tmp_widget.tooltip_popup._text
+  assert pymol.cmd.get_scene_list() == ["001", "002"]
+
+
+def test_create_scene_shortcut_cancels_active_inline_editor(scene_window):
+  """Creating a scene via shortcut during rename resets delegate editing state.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+  """
+  pymol.cmd.scene("001", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_controller = scenes._controller(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_delegate = tmp_view.itemDelegate()
+  tmp_view.resize(440, 260)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_view.edit(tmp_view.model().index(0, 0))
+  assert tmp_delegate._editing_row == 0
+  assert tmp_view.state() == qt.QtWidgets.QAbstractItemView.State.EditingState
+
+  tmp_controller.create_scene()
+  qt.QtWidgets.QApplication.processEvents()
+
+  assert tmp_delegate._editing_row == -1
+  assert tmp_view.state() == qt.QtWidgets.QAbstractItemView.State.NoState
+  assert pymol.cmd.get_scene_list() == ["001", "002"]
+  assert (
+      tmp_view.findChild(qt.QtWidgets.QLineEdit, "scenes_inline_editor")
+      is None
+  )
+
+
+def test_context_menu_update_rename_by_name_cleanup_and_keyboard(
+    scene_window, monkeypatch
+):
+  """Context menu triggers Update, resolves Rename by name, and cleans up.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Observes menu exec and ``deleteLater``.
+  """
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_model = tmp_view.model()
+  tmp_view.resize(440, 260)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_menu = tmp_view.build_context_menu(tmp_model.index(0, 0))
+  tmp_actions = [
+      tmp_action for tmp_action in tmp_menu.actions() if tmp_action.text()
+  ]
+  tmp_updated = []
+  tmp_view.update_requested.connect(tmp_updated.append)
+  tmp_actions[0].trigger()
+  assert tmp_updated == ["001"]
+
+  # Reorder before triggering Rename to confirm lookup resolves by scene name.
+  tmp_model.set_entries(
+      [
+          _scenes_panel._SceneEntry(name="002"),
+          _scenes_panel._SceneEntry(name="001"),
+      ],
+      current_name="001",
+  )
+  tmp_actions[1].trigger()
+  qt.QtWidgets.QApplication.processEvents()
+  assert tmp_view.currentIndex().row() == 1
+  assert tmp_view.itemDelegate()._editing_row == 1
+  tmp_view.cancel_edit()
+  tmp_menu.deleteLater()
+
+  tmp_deleted = []
+  tmp_exec_positions = []
+  tmp_real_build = tmp_view.build_context_menu
+
+  def _wrapped_build(index):
+    """Wraps a built context menu to record exec position and deleteLater.
+
+    Args:
+      index: Target scene index.
+
+    Returns:
+      Context menu with stubbed ``exec`` and spied ``deleteLater``.
+    """
+    tmp_built = tmp_real_build(index)
+    tmp_real_delete = tmp_built.deleteLater
+    monkeypatch.setattr(
+        tmp_built,
+        "exec",
+        lambda position: tmp_exec_positions.append(position),
+    )
+    monkeypatch.setattr(
+        tmp_built,
+        "deleteLater",
+        lambda: (tmp_deleted.append(True), tmp_real_delete())[-1],
+    )
+    return tmp_built
+
+  monkeypatch.setattr(tmp_view, "build_context_menu", _wrapped_build)
+  tmp_view.setCurrentIndex(tmp_model.index(1, 0))
+  tmp_expected_center = tmp_view.viewport().mapToGlobal(
+      tmp_view.visualRect(tmp_model.index(1, 0)).center()
+  )
+  tmp_view.contextMenuEvent(
+      qt.QtGui.QContextMenuEvent(
+          qt.QtGui.QContextMenuEvent.Reason.Keyboard,
+          qt.QtCore.QPoint(0, 0),
+          qt.QtCore.QPoint(0, 0),
+      )
+  )
+  assert tmp_exec_positions == [tmp_expected_center]
+  assert tmp_deleted == [True]
+
+
+def test_ctrl_click_drag_and_post_drag_hover_reset_cursor(
+    scene_window, monkeypatch
+):
+  """Ctrl+Click on drag grip and drag completion refresh cursor cleanly.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Controls ``QDrag.exec`` and ``QCursor.pos``.
+  """
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_widget = ui.get_dock_panel(scenes.PANEL_ID).dock_widget.widget()
+  tmp_view = tmp_widget.list_view
+  tmp_delegate = tmp_view.itemDelegate()
+  tmp_view.resize(440, 260)
+  qt.QtWidgets.QApplication.processEvents()
+
+  tmp_row0_rectangle = tmp_view.visualRect(tmp_view.model().index(0, 0))
+  tmp_row1_rectangle = tmp_view.visualRect(tmp_view.model().index(1, 0))
+  tmp_drag_point = tmp_delegate.drag_handle_rect(tmp_row0_rectangle).center()
+  tmp_row1_body = tmp_row1_rectangle.center()
+  tmp_left = qt.QtCore.Qt.MouseButton.LeftButton
+
+  tmp_drag_calls = []
+  monkeypatch.setattr(
+      qt.QtGui.QDrag, "exec", lambda *_args: tmp_drag_calls.append(True) or 0
+  )
+  monkeypatch.setattr(
+      qt.QtGui.QCursor,
+      "pos",
+      lambda: tmp_view.viewport().mapToGlobal(tmp_row1_body),
+  )
+
+  tmp_view.setCurrentIndex(tmp_view.model().index(0, 0))
+  tmp_view.mousePressEvent(
+      _mouse_event(
+          tmp_view,
+          qt.QtCore.QEvent.Type.MouseButtonPress,
+          tmp_drag_point,
+          button=tmp_left,
+          modifiers=qt.QtCore.Qt.KeyboardModifier.ControlModifier,
+      )
+  )
+  tmp_view.startDrag(qt.QtCore.Qt.DropAction.MoveAction)
+
+  assert tmp_drag_calls == [True]
+  assert tmp_view._hovered_row == 1
+  assert tmp_view._hovered_action is None
+  assert (
+      tmp_view.viewport().cursor().shape()
+      == qt.QtCore.Qt.CursorShape.PointingHandCursor
+  )
+
+
+def test_concurrent_external_delete_handles_cmd_exception_cleanly(
+    scene_window, monkeypatch
+):
+  """CmdException during rename or reorder resyncs the panel without crashing.
+
+  Args:
+    scene_window: Main window fixture wired to PyMOL.
+    monkeypatch: Simulates PyMOL raising ``CmdException``.
+  """
+  pymol.cmd.scene("001", "store")
+  pymol.cmd.scene("002", "store")
+  scenes.start(scene_window)
+  scenes.ready(scene_window)
+  tmp_controller = scenes._controller(scene_window)
+
+  def _raise_rename(_name, _action, new_key=""):
+    """Raises ``CmdException`` as when a scene vanished externally.
+
+    Args:
+      _name: Original scene name (unused).
+      _action: Scene operation (unused).
+      new_key: Target rename key (unused).
+
+    Raises:
+      pymol.CmdException: Always raised for test simulation.
+    """
+    del _name, _action, new_key
+    raise pymol.CmdException("Unknown scene")
+
+  monkeypatch.setattr(tmp_controller._cmd, "scene", _raise_rename)
+  assert tmp_controller.rename_scene(0, "Renamed") is False
+  assert tmp_controller._model.names() == ["001", "002"]
+
+  def _raise_order(_names, location="top"):
+    """Raises ``CmdException`` during concurrent reorder.
+
+    Args:
+      _names: Reordered scene list (unused).
+      location: Target reorder placement (unused).
+
+    Raises:
+      pymol.CmdException: Always raised for test simulation.
+    """
+    del _names, location
+    raise pymol.CmdException("Order mismatch")
+
+  monkeypatch.setattr(tmp_controller._cmd, "scene_order", _raise_order)
+  tmp_controller.reorder_scene(0, 1)
+  assert tmp_controller._model.names() == ["001", "002"]

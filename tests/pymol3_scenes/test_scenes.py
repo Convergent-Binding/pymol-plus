@@ -56,6 +56,36 @@ def _simulate_key_press(widget, key) -> None:
   qt.QtWidgets.QApplication.sendEvent(widget, tmp_release)
 
 
+def _simulate_click_at(view, point) -> None:
+  """Simulates a plain left-click at viewport coordinate ``point``.
+
+  Args:
+    view: The scenes list view.
+    point: Viewport coordinate to press and release.
+  """
+  tmp_mouse_button = qt.QtCore.Qt.MouseButton.LeftButton
+  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
+  tmp_global = qt.QtCore.QPointF(view.viewport().mapToGlobal(point))
+  tmp_press = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonPress,
+      qt.QtCore.QPointF(point),
+      tmp_global,
+      tmp_mouse_button,
+      tmp_mouse_button,
+      tmp_modifiers,
+  )
+  tmp_release = qt.QtGui.QMouseEvent(
+      qt.QtCore.QEvent.Type.MouseButtonRelease,
+      qt.QtCore.QPointF(point),
+      tmp_global,
+      tmp_mouse_button,
+      qt.QtCore.Qt.MouseButton.NoButton,
+      tmp_modifiers,
+  )
+  view.mousePressEvent(tmp_press)
+  view.mouseReleaseEvent(tmp_release)
+
+
 def _simulate_row_click(view, row: int) -> None:
   """Simulates a plain left-click in the middle of a list row.
 
@@ -63,29 +93,8 @@ def _simulate_row_click(view, row: int) -> None:
     view: The scenes list view.
     row: Zero-based row index to click.
   """
-  tmp_index = view.model().index(row, 0)
-  tmp_rectangle = view.visualRect(tmp_index)
-  tmp_center = tmp_rectangle.center()
-  tmp_mouse_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
-  tmp_press = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonPress,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
-      tmp_mouse_button,
-      tmp_mouse_button,
-      tmp_modifiers,
-  )
-  tmp_release = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonRelease,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
-      tmp_mouse_button,
-      qt.QtCore.Qt.MouseButton.NoButton,
-      tmp_modifiers,
-  )
-  view.mousePressEvent(tmp_press)
-  view.mouseReleaseEvent(tmp_release)
+  tmp_rectangle = view.visualRect(view.model().index(row, 0))
+  _simulate_click_at(view, tmp_rectangle.center())
 
 
 def _simulate_delete_button_click(view, row: int) -> None:
@@ -95,30 +104,10 @@ def _simulate_delete_button_click(view, row: int) -> None:
     view: The scenes list view.
     row: Zero-based row index whose delete button to click.
   """
-  tmp_index = view.model().index(row, 0)
-  tmp_rectangle = view.visualRect(tmp_index)
-  tmp_button_rectangle = view.itemDelegate().delete_button_rect(tmp_rectangle)
-  tmp_center = tmp_button_rectangle.center()
-  tmp_mouse_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
-  tmp_press = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonPress,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
-      tmp_mouse_button,
-      tmp_mouse_button,
-      tmp_modifiers,
+  tmp_rectangle = view.visualRect(view.model().index(row, 0))
+  _simulate_click_at(
+      view, view.itemDelegate().delete_button_rect(tmp_rectangle).center()
   )
-  tmp_release = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonRelease,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
-      tmp_mouse_button,
-      qt.QtCore.Qt.MouseButton.NoButton,
-      tmp_modifiers,
-  )
-  view.mousePressEvent(tmp_press)
-  view.mouseReleaseEvent(tmp_release)
 
 
 def _simulate_update_button_click(view, row: int) -> None:
@@ -128,30 +117,10 @@ def _simulate_update_button_click(view, row: int) -> None:
     view: The scenes list view.
     row: Zero-based row index whose update button to click.
   """
-  tmp_index = view.model().index(row, 0)
-  tmp_rectangle = view.visualRect(tmp_index)
-  tmp_button_rectangle = view.itemDelegate().update_button_rect(tmp_rectangle)
-  tmp_center = tmp_button_rectangle.center()
-  tmp_mouse_button = qt.QtCore.Qt.MouseButton.LeftButton
-  tmp_modifiers = qt.QtCore.Qt.KeyboardModifier.NoModifier
-  tmp_press = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonPress,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
-      tmp_mouse_button,
-      tmp_mouse_button,
-      tmp_modifiers,
+  tmp_rectangle = view.visualRect(view.model().index(row, 0))
+  _simulate_click_at(
+      view, view.itemDelegate().update_button_rect(tmp_rectangle).center()
   )
-  tmp_release = qt.QtGui.QMouseEvent(
-      qt.QtCore.QEvent.Type.MouseButtonRelease,
-      qt.QtCore.QPointF(tmp_center),
-      qt.QtCore.QPointF(view.viewport().mapToGlobal(tmp_center)),
-      tmp_mouse_button,
-      qt.QtCore.Qt.MouseButton.NoButton,
-      tmp_modifiers,
-  )
-  view.mousePressEvent(tmp_press)
-  view.mouseReleaseEvent(tmp_release)
 
 
 def test_import_needs_no_qt_binding():

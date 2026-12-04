@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: BSD-3-Clause
 """Verifies that owned Python files use only single-line imports."""
 
 import os
@@ -127,47 +128,30 @@ class RepositorySingleLineImportsTest(unittest.TestCase):
     self.assertEqual(tmp_findings, [], "\n".join(tmp_findings))
 
     tmp_ruff = str(checks.tool("ruff"))
-    tmp_pymol3_result = subprocess.run(
-      [
-        tmp_ruff,
-        "check",
-        "--no-cache",
-        "--config",
-        str(tmp_root_configs[0]),
-        *[str(tmp_path) for tmp_path in tmp_pymol3_files],
-      ],
-      cwd=tmp_root_configs[0].parent,
-      capture_output=True,
-      encoding="utf-8",
-      errors="replace",
-      check=False,
-    )
-    self.assertEqual(
-      tmp_pymol3_result.returncode,
-      0,
-      tmp_pymol3_result.stdout + tmp_pymol3_result.stderr,
-    )
-
-    tmp_dist_result = subprocess.run(
-      [
-        tmp_ruff,
-        "check",
-        "--no-cache",
-        "--config",
-        str(tmp_dist_configs[0]),
-        *[str(tmp_path) for tmp_path in tmp_dist_files],
-      ],
-      cwd=tmp_dist_configs[0].parent,
-      capture_output=True,
-      encoding="utf-8",
-      errors="replace",
-      check=False,
-    )
-    self.assertEqual(
-      tmp_dist_result.returncode,
-      0,
-      tmp_dist_result.stdout + tmp_dist_result.stderr,
-    )
+    for tmp_config, tmp_target_files in (
+      (tmp_root_configs[0], tmp_pymol3_files),
+      (tmp_dist_configs[0], tmp_dist_files),
+    ):
+      tmp_result = subprocess.run(
+        [
+          tmp_ruff,
+          "check",
+          "--no-cache",
+          "--config",
+          str(tmp_config),
+          *[str(tmp_path) for tmp_path in tmp_target_files],
+        ],
+        cwd=tmp_config.parent,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+      )
+      self.assertEqual(
+        tmp_result.returncode,
+        0,
+        tmp_result.stdout + tmp_result.stderr,
+      )
 
 
 if __name__ == "__main__":

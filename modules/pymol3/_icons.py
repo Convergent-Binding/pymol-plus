@@ -18,7 +18,7 @@ IconDrawer = Callable[[QtGui.QPainter, QtCore.QRectF, object], None]
 """Callable rendering a vector icon inside a rectangle with a color."""
 
 
-def _painter_scale(painter: QtGui.QPainter) -> float:
+def painter_device_scale(painter: QtGui.QPainter) -> float:
   """Returns the active device pixel ratio of ``painter``'s paint device.
 
   Args:
@@ -56,7 +56,7 @@ def _configure_stroke(
       else _theme.parse_color(str(color))
   )
   tmp_side = max(1.0, min(rectangle.width(), rectangle.height()))
-  tmp_scale = _painter_scale(painter)
+  tmp_scale = painter_device_scale(painter)
   tmp_raw_stroke = max(1.15, tmp_side * stroke_scale)
   tmp_snapped_stroke = max(1.0, round(tmp_raw_stroke * tmp_scale)) / tmp_scale
   tmp_pen = QtGui.QPen(
@@ -222,39 +222,6 @@ def draw_drag_grip(
   painter.restore()
 
 
-def draw_float(
-    painter: QtGui.QPainter,
-    rectangle: QtCore.QRectF,
-    color: object,
-) -> None:
-  """Draws a compact undock/float-window icon for dock headers.
-
-  Args:
-    painter: Active Qt painter.
-    rectangle: Target bounding box.
-    color: Stroke color string or ``QColor``.
-  """
-  painter.save()
-  _configure_stroke(painter, rectangle, color, stroke_scale=0.085)
-  tmp_back = QtCore.QRectF(
-      rectangle.left() + rectangle.width() * 0.20,
-      rectangle.top() + rectangle.height() * 0.32,
-      rectangle.width() * 0.48,
-      rectangle.height() * 0.48,
-  )
-  painter.drawRoundedRect(tmp_back, 1.8, 1.8)
-  painter.drawPolyline(
-      QtGui.QPolygonF(
-          [
-              _point(rectangle, 0.38, 0.22),
-              _point(rectangle, 0.78, 0.22),
-              _point(rectangle, 0.78, 0.62),
-          ]
-      )
-  )
-  painter.restore()
-
-
 def draw_warning(
     painter: QtGui.QPainter,
     rectangle: QtCore.QRectF,
@@ -281,32 +248,6 @@ def draw_warning(
       _point(rectangle, 0.50, 0.40), _point(rectangle, 0.50, 0.58)
   )
   painter.drawPoint(_point(rectangle, 0.50, 0.70))
-  painter.restore()
-
-
-def draw_play(
-    painter: QtGui.QPainter,
-    rectangle: QtCore.QRectF,
-    color: object,
-) -> None:
-  """Draws a solid rounded play triangle for scene recall menu items.
-
-  Args:
-    painter: Active Qt painter.
-    rectangle: Target bounding box.
-    color: Fill and stroke color string or ``QColor``.
-  """
-  painter.save()
-  tmp_color = _configure_stroke(painter, rectangle, color, stroke_scale=0.07)
-  painter.setBrush(tmp_color)
-  tmp_triangle = QtGui.QPolygonF(
-      [
-          _point(rectangle, 0.32, 0.22),
-          _point(rectangle, 0.78, 0.50),
-          _point(rectangle, 0.32, 0.78),
-      ]
-  )
-  painter.drawPolygon(tmp_triangle)
   painter.restore()
 
 
@@ -483,7 +424,6 @@ def make_icon(
     drawer: IconDrawer,
     size: int,
     color: object,
-    device_pixel_ratio: float = 2.0,
 ) -> QtGui.QIcon:
   """Builds a resolution-independent ``QIcon`` backed by ``_VectorIconEngine``.
 
@@ -491,10 +431,9 @@ def make_icon(
     drawer: Drawing callback accepting ``(painter, rectangle, color)``.
     size: Nominal logical size hint (kept for caller clarity).
     color: Icon color token string or ``QColor``.
-    device_pixel_ratio: Nominal fallback scale hint (engine renders live DPR).
 
   Returns:
     ``QtGui.QIcon`` rendering dynamically at any physical display scale.
   """
-  del size, device_pixel_ratio
+  del size
   return QtGui.QIcon(_VectorIconEngine(drawer, color))

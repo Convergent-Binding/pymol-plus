@@ -1,14 +1,14 @@
-"""Runs the app's quick checks: ruff, ShellCheck and actionlint.
+"""Runs the app's checks: ruff, single-line imports, ShellCheck, actionlint.
 
     bazel run //distribution:checks            # check
     bazel run //distribution:checks -- --fix   # also apply ruff's fixes
 
 The tools come from pinned wheels (distribution/checks_requirements.in) and
-run on the checkout: ruff on the Python files in distribution/, with its
-pyproject.toml settings; ShellCheck on the shell scripts there; actionlint
-on the repository's workflows, with ShellCheck on its PATH, so that it
-also checks their run: scripts. All three run; the exit status is 1 if any
-of them failed.
+run on the checkout: ruff on the Python files in distribution/ and pymol3,
+with each pyproject.toml's settings; single-line/absolute import checks;
+ShellCheck on the shell scripts in distribution/; and actionlint on the
+repository's workflows, with ShellCheck on its PATH so it also checks their
+run: scripts. All checks run; the exit status is 1 if any failed.
 """
 
 import argparse
@@ -272,13 +272,13 @@ def _run(
 
 
 def main(argv: list[str]) -> int:
-  """Runs ruff, ShellCheck and actionlint on the checkout.
+  """Runs ruff, single-line import checks, ShellCheck, and actionlint.
 
   Args:
     argv: The command-line arguments, without the program name.
 
   Returns:
-    0 if all three passed, else 1.
+    0 if all checks passed, else 1.
   """
   tmp_parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
   tmp_parser.add_argument(

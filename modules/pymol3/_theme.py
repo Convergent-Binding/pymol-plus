@@ -183,6 +183,32 @@ def parse_color(color_value: str):
   return tmp_qt.QtGui.QColor(tmp_trimmed)
 
 
+def _resolve_application_and_hints(
+    qt_module: object,
+    application: object | None,
+) -> tuple[object | None, object | None]:
+  """Resolves the active Qt application object and its ``styleHints()``.
+
+  Args:
+    qt_module: Imported ``pymol.Qt`` binding module.
+    application: Explicit Qt application object, or None for active instance.
+
+  Returns:
+    ``(application, style_hints)`` where either entry may be None.
+  """
+  tmp_application = application
+  if tmp_application is None:
+    tmp_application = qt_module.QtWidgets.QApplication.instance()
+  if tmp_application is None:
+    tmp_application = qt_module.QtGui.QGuiApplication.instance()
+  if tmp_application is None:
+    return None, None
+  tmp_hints_getter = getattr(tmp_application, "styleHints", None)
+  if tmp_hints_getter is None:
+    return tmp_application, None
+  return tmp_application, tmp_hints_getter()
+
+
 def detect_color_scheme(application: object | None = None) -> str:
   """Detects the operating system color scheme via ``QStyleHints``.
 
@@ -196,17 +222,9 @@ def detect_color_scheme(application: object | None = None) -> str:
     ``DARK`` or ``LIGHT``.
   """
   tmp_qt = importlib.import_module("pymol.Qt")
-  tmp_application = application
-  if tmp_application is None:
-    tmp_application = tmp_qt.QtWidgets.QApplication.instance()
-  if tmp_application is None:
-    tmp_application = tmp_qt.QtGui.QGuiApplication.instance()
-  if tmp_application is None:
-    return LIGHT
-  tmp_hints_getter = getattr(tmp_application, "styleHints", None)
-  if tmp_hints_getter is None:
-    return LIGHT
-  tmp_hints = tmp_hints_getter()
+  _tmp_application, tmp_hints = _resolve_application_and_hints(
+      tmp_qt, application
+  )
   if tmp_hints is None:
     return LIGHT
   tmp_scheme_getter = getattr(tmp_hints, "colorScheme", None)
@@ -236,17 +254,11 @@ def connect_scheme_changed(
     True when connected to ``styleHints().colorSchemeChanged``, else False.
   """
   tmp_qt = importlib.import_module("pymol.Qt")
-  tmp_application = application
-  if tmp_application is None:
-    tmp_application = tmp_qt.QtWidgets.QApplication.instance()
-  if tmp_application is None:
-    tmp_application = tmp_qt.QtGui.QGuiApplication.instance()
-  if tmp_application is None:
+  tmp_application, tmp_hints = _resolve_application_and_hints(
+      tmp_qt, application
+  )
+  if tmp_application is None or tmp_hints is None:
     return False
-  tmp_hints_getter = getattr(tmp_application, "styleHints", None)
-  if tmp_hints_getter is None:
-    return False
-  tmp_hints = tmp_hints_getter()
   tmp_signal = getattr(tmp_hints, "colorSchemeChanged", None)
   if tmp_signal is None:
     return False
@@ -324,18 +336,7 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"#pymol3_panel_scenes QWidget#scenes_title_bar QToolButton:hover {{\n"
       f"  background-color: {palette.surface_card_hover};\n"
       f"}}\n"
-      f"#pymol3_panel_scenes QPushButton#scenes_add_button {{\n"
-      f"  background-color: {palette.accent};\n"
-      f"  color: {palette.text_on_accent};\n"
-      f"  border: 1px solid {palette.accent};\n"
-      f"  border-radius: 6px;\n"
-      f"  height: 26px;\n"
-      f"  min-height: 26px;\n"
-      f"  max-height: 26px;\n"
-      f"  padding: 0px 10px;\n"
-      f"  font-size: 12px;\n"
-      f"  font-weight: 600;\n"
-      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button,\n"
       f"#pymol3_panel_scenes QPushButton#scenes_empty_cta {{\n"
       f"  background-color: {palette.accent};\n"
       f"  color: {palette.text_on_accent};\n"
@@ -344,9 +345,14 @@ def build_scenes_panel_stylesheet(palette: ThemePalette) -> str:
       f"  height: 26px;\n"
       f"  min-height: 26px;\n"
       f"  max-height: 26px;\n"
-      f"  padding: 0px 12px;\n"
       f"  font-size: 12px;\n"
       f"  font-weight: 600;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_add_button {{\n"
+      f"  padding: 0px 10px;\n"
+      f"}}\n"
+      f"#pymol3_panel_scenes QPushButton#scenes_empty_cta {{\n"
+      f"  padding: 0px 12px;\n"
       f"}}\n"
       f"#pymol3_panel_scenes QPushButton#scenes_add_button:hover,\n"
       f"#pymol3_panel_scenes QPushButton#scenes_empty_cta:hover {{\n"

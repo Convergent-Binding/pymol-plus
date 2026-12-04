@@ -20,7 +20,7 @@ _RUFF_SETTINGS = (
   "indent-width = 2\n"
   'extend-exclude = ["edited"]\n'
   "[tool.ruff.lint]\n"
-  'extend-select = ["I", "TID252"]\n'
+  'extend-select = ["I", "PLC0415", "TID252"]\n'
   "[tool.ruff.lint.flake8-tidy-imports]\n"
   'ban-relative-imports = "all"\n'
   "[tool.ruff.lint.isort]\n"
@@ -90,7 +90,7 @@ class ToolsTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-  """Runs the three checks on fixture trees."""
+  """Runs the checks suite on fixture trees."""
 
   def setUp(self) -> None:
     """Writes a tree with one problem for each tool.
@@ -250,7 +250,7 @@ class MainTest(unittest.TestCase):
       "indent-width = 2\n"
       'src = ["modules"]\n'
       "[tool.ruff.lint]\n"
-      'select = ["E4", "E7", "E9", "F", "I", "TID252"]\n'
+      'select = ["E4", "E7", "E9", "F", "I", "PLC0415", "TID252"]\n'
       "[tool.ruff.lint.flake8-tidy-imports]\n"
       'ban-relative-imports = "all"\n'
       "[tool.ruff.lint.isort]\n"

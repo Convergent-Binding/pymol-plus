@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from pymol3 import app
 
 if TYPE_CHECKING:
-  from pymol.Qt import QtWidgets
+  import pymol.Qt
 
 
 FEATURE_NAME = "scenes_panel"
@@ -82,7 +82,7 @@ def validate_scene_name(
   return tmp_cleaned, None
 
 
-def _controller(window: QtWidgets.QMainWindow):
+def _controller(window: pymol.Qt.QtWidgets.QMainWindow):
   """Returns the scenes controller attached to ``window``, if any.
 
   Args:
@@ -94,7 +94,7 @@ def _controller(window: QtWidgets.QMainWindow):
   return getattr(window, _CONTROLLER_ATTRIBUTE, None)
 
 
-def start(window: QtWidgets.QMainWindow) -> None:
+def start(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
   """Creates and docks the Scenes panel hidden before the window is shown.
 
   Args:
@@ -105,7 +105,7 @@ def start(window: QtWidgets.QMainWindow) -> None:
   setattr(window, _CONTROLLER_ATTRIBUTE, tmp_controller)
 
 
-def ready(window: QtWidgets.QMainWindow) -> None:
+def ready(window: pymol.Qt.QtWidgets.QMainWindow) -> None:
   """Performs initial scene synchronization once plugins have loaded.
 
   Args:
@@ -117,7 +117,7 @@ def ready(window: QtWidgets.QMainWindow) -> None:
 
 
 def tick(
-    window: QtWidgets.QMainWindow,
+    window: pymol.Qt.QtWidgets.QMainWindow,
     _feedback: Sequence[str] = (),
 ) -> None:
   """Polls for scene changes on PyMOL's feedback tick.
@@ -131,7 +131,9 @@ def tick(
     tmp_controller.on_tick()
 
 
-def open_panel(window: QtWidgets.QMainWindow | None = None) -> bool:
+def open_panel(
+    window: pymol.Qt.QtWidgets.QMainWindow | None = None,
+) -> bool:
   """Opens and raises the docked Scenes panel when the new GUI is active.
 
   Args:
